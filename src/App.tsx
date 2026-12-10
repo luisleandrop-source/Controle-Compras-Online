@@ -41,6 +41,7 @@ import {
   listenSettings,
   deleteShoppingList,
   deleteShoppingLists,
+  saveShoppingList,
   saveMultipleShoppingLists,
   deleteCategory,
   saveMultipleCategories,
@@ -321,38 +322,40 @@ export default function App() {
     }
   };
 
+  const normalizeListCategory = (list: ShoppingList): ShoppingList => {
+    let cat = list.category || "";
+    const match = cat.match(/^(\d{5})\s*-\s*(.+)$/);
+    if (match) {
+      cat = `${match[2]} - ${match[1]}`;
+    } else {
+      const codeMatch = cat.match(/\b\d{5}\b/);
+      if (!codeMatch) {
+        const upper = cat.trim().toUpperCase();
+        if (upper === "SUPERMERCADO" || upper === "ALIMENTAÇÃO") {
+          cat = "Custos Diversos de Baixo Valor - Operacional - 16008";
+        } else if (upper === "CONSTRUÇÃO") {
+          cat = "Manutenções - Materiais - 19002";
+        } else if (upper === "ELETRÔNICOS") {
+          cat = "Equipamentos de Informatica - 21004";
+        } else if (upper === "LAZER") {
+          cat = "Custos Diversos de Baixo Valor - Operacional - 16008";
+        } else if (upper === "SERVIÇOS") {
+          cat = "Consultorias - Operacional - 16011";
+        } else if (upper === "OUTROS") {
+          cat = "Custos Diversos de Baixo Valor - Operacional - 16008";
+        } else if (!upper) {
+          cat = "";
+        }
+      }
+    }
+    return { ...list, category: cat };
+  };
+
   const saveListsToStorage = (
     updatedList: ShoppingList[],
     skipFirestoreSync: boolean = false
   ) => {
-    const migratedList = updatedList.map((list) => {
-      let cat = list.category || "";
-      const match = cat.match(/^(\d{5})\s*-\s*(.+)$/);
-      if (match) {
-        cat = `${match[2]} - ${match[1]}`;
-      } else {
-        const codeMatch = cat.match(/\b\d{5}\b/);
-        if (!codeMatch) {
-          const upper = cat.trim().toUpperCase();
-          if (upper === "SUPERMERCADO" || upper === "ALIMENTAÇÃO") {
-            cat = "Custos Diversos de Baixo Valor - Operacional - 16008";
-          } else if (upper === "CONSTRUÇÃO") {
-            cat = "Manutenções - Materiais - 19002";
-          } else if (upper === "ELETRÔNICOS") {
-            cat = "Equipamentos de Informatica - 21004";
-          } else if (upper === "LAZER") {
-            cat = "Custos Diversos de Baixo Valor - Operacional - 16008";
-          } else if (upper === "SERVIÇOS") {
-            cat = "Consultorias - Operacional - 16011";
-          } else if (upper === "OUTROS") {
-            cat = "Custos Diversos de Baixo Valor - Operacional - 16008";
-          } else if (!upper) {
-            cat = "";
-          }
-        }
-      }
-      return { ...list, category: cat };
-    });
+    const migratedList = updatedList.map(normalizeListCategory);
 
     setShoppingLists(migratedList);
     localStorage.setItem("shopcontrol_lists", JSON.stringify(migratedList));
@@ -361,6 +364,25 @@ export default function App() {
         console.error("Erro ao sincronizar listas com o Firestore:", err);
       });
     }
+  };
+
+  const saveSingleListToStorage = (
+    listItem: ShoppingList,
+    mode: "create" | "update"
+  ) => {
+    const migrated = normalizeListCategory(listItem);
+    const updated =
+      mode === "create"
+        ? [migrated, ...shoppingLists]
+        : shoppingLists.map((list) =>
+            list.id === migrated.id ? migrated : list
+          );
+    setShoppingLists(updated);
+    localStorage.setItem("shopcontrol_lists", JSON.stringify(updated));
+    saveShoppingList(migrated).catch((err) => {
+      console.error("Erro ao salvar lançamento no Firestore:", err);
+    });
+    return migrated;
   };
 
   const saveCategoriesToStorage = (updatedCats: AppCategory[]) => {
@@ -521,25 +543,21 @@ export default function App() {
       dataLancamento: newListFormDataLancamento
     };
 
-    const updatedLists = [newShoppingList, ...shoppingLists];
-    saveListsToStorage(updatedLists);
+    const savedNewList = saveSingleListToStorage(newShoppingList, "create");
 
-    setSelectedListId(newShoppingList.id);
+    setSelectedListId(savedNewList.id);
     setActiveTab("lists");
 
     setNewListFormName("");
     setNewListFormBudget("");
     setNewListFormDescricao("");
 
-    setLastSavedPurchase({ name: newShoppingList.name, budget: budgetVal });
+    setLastSavedPurchase({ name: savedNewList.name, budget: budgetVal });
     setConsecutiveLaunchesCount((prev) => prev + 1);
   };
 
   const handleUpdateList = (updatedList: ShoppingList) => {
-    const updated = shoppingLists.map((list) =>
-      list.id === updatedList.id ? updatedList : list
-    );
-    saveListsToStorage(updated);
+    saveSingleListToStorage(updatedList, "update");
   };
 
   const handleDeleteList = (listId: string) => {
@@ -578,9 +596,8 @@ export default function App() {
   };
 
   const handleReceiptProcessed = (newList: ShoppingList) => {
-    const updated = [newList, ...shoppingLists];
-    saveListsToStorage(updated);
-    setSelectedListId(newList.id);
+    const saved = saveSingleListToStorage(newList, "create");
+    setSelectedListId(saved.id);
     setActiveTab("lists");
   };
 
@@ -949,9 +966,8 @@ export default function App() {
             <NewPurchase
               categories={categories}
               onCreateList={(newList) => {
-                const updatedLists = [newList, ...shoppingLists];
-                saveListsToStorage(updatedLists);
-                setSelectedListId(newList.id);
+                const saved = saveSingleListToStorage(newList, "create");
+                setSelectedListId(saved.id);
                 setActiveTab("lists");
               }}
               userProfileName={userProfileName}
@@ -981,9 +997,8 @@ export default function App() {
               shoppingLists={shoppingLists}
               categories={categories}
               onCreateList={(newList) => {
-                const updatedLists = [newList, ...shoppingLists];
-                saveListsToStorage(updatedLists);
-                setSelectedListId(newList.id);
+                const saved = saveSingleListToStorage(newList, "create");
+                setSelectedListId(saved.id);
               }}
               onUpdateList={handleUpdateList}
               onDeleteList={handleDeleteList}

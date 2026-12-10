@@ -84,16 +84,20 @@ export async function deleteShoppingList(id: string) {
 }
 
 /**
- * Deletes multiple shopping lists in a batch
+ * Deletes multiple shopping lists in chunked batches (Firestore limit: 500 ops/batch)
  */
 export async function deleteShoppingLists(ids: string[]) {
   try {
-    const batch = writeBatch(db);
-    ids.forEach((id) => {
-      const docRef = doc(db, "lists", id);
-      batch.delete(docRef);
-    });
-    await batch.commit();
+    const CHUNK_SIZE = 450;
+    for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+      const chunk = ids.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      chunk.forEach((id) => {
+        const docRef = doc(db, "lists", id);
+        batch.delete(docRef);
+      });
+      await batch.commit();
+    }
   } catch (error) {
     console.error("Erro ao excluir múltiplas listas no Firestore:", error);
     throw error;
@@ -101,17 +105,21 @@ export async function deleteShoppingLists(ids: string[]) {
 }
 
 /**
- * Saves multiple shopping lists in batch (useful for imports)
+ * Saves multiple shopping lists in chunked batches (useful for imports)
  */
 export async function saveMultipleShoppingLists(lists: ShoppingList[]) {
   try {
-    const batch = writeBatch(db);
-    lists.forEach((list) => {
-      const docRef = doc(db, "lists", list.id);
-      const sanitized = sanitizeForFirestore(list);
-      batch.set(docRef, sanitized);
-    });
-    await batch.commit();
+    const CHUNK_SIZE = 450;
+    for (let i = 0; i < lists.length; i += CHUNK_SIZE) {
+      const chunk = lists.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      chunk.forEach((list) => {
+        const docRef = doc(db, "lists", list.id);
+        const sanitized = sanitizeForFirestore(list);
+        batch.set(docRef, sanitized);
+      });
+      await batch.commit();
+    }
   } catch (error) {
     console.error("Erro ao salvar múltiplas listas em lote no Firestore:", error);
     throw error;

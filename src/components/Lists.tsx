@@ -27,7 +27,8 @@ import {
   ArrowDown,
   ArrowUpDown,
   ListFilter,
-  RotateCcw
+  RotateCcw,
+  Copy
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import { ShoppingList, ShoppingItem, AppCategory } from "../types";
@@ -301,6 +302,7 @@ const getColumnDisplayValue = (list: ShoppingList, col: SortColumn): string => {
 
 export default function Lists({
   shoppingLists,
+  onCreateList,
   onUpdateList,
   onDeleteList,
   onDeleteLists,
@@ -421,6 +423,243 @@ export default function Lists({
   const [editFinalCartao, setEditFinalCartao] = useState("");
   const [editEntrega, setEditEntrega] = useState("");
   const [editDestino, setEditDestino] = useState("");
+
+  // Copy / Repeat Order Modal State
+  const [copySourceList, setCopySourceList] = useState<ShoppingList | null>(null);
+  const [copyFornecedor, setCopyFornecedor] = useState("");
+  const [copyCategory, setCopyCategory] = useState("");
+  const [copyBudget, setCopyBudget] = useState("");
+  const [copyDataLancamento, setCopyDataLancamento] = useState("");
+  const [copySolicitante, setCopySolicitante] = useState("");
+  const [copySetor, setCopySetor] = useState("");
+  const [copyCentroCusto, setCopyCentroCusto] = useState("");
+  const [copyFinalCartao, setCopyFinalCartao] = useState("");
+  const [copyParcelas, setCopyParcelas] = useState<number>(1);
+  const [copyEntrega, setCopyEntrega] = useState("");
+  const [copyDestino, setCopyDestino] = useState("");
+  const [copyDescricao, setCopyDescricao] = useState("");
+  const [copyStatus, setCopyStatus] = useState<"PENDENTE" | "CONCLUÍDO">("PENDENTE");
+  const [copyItems, setCopyItems] = useState<ShoppingItem[]>([]);
+  const [copySuccessNotice, setCopySuccessNotice] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!copySourceList) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setCopySourceList(null);
+      }
+    };
+    document.addEventListener("keydown", handleEsc);
+    return () => document.removeEventListener("keydown", handleEsc);
+  }, [copySourceList]);
+
+  const getTodayISO = (): string => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+
+  const parseCurrencyInput = (raw: string): number => {
+    const clean = raw.trim().replace(/[R$\s]/g, "");
+    if (!clean) return 0;
+    if (clean.includes(".") && clean.includes(",")) {
+      const normalized =
+        clean.indexOf(",") > clean.indexOf(".")
+          ? clean.replace(/\./g, "").replace(",", ".")
+          : clean.replace(/,/g, "");
+      return parseFloat(normalized) || 0;
+    }
+    if (clean.includes(",")) {
+      return parseFloat(clean.replace(",", ".")) || 0;
+    }
+    return parseFloat(clean) || 0;
+  };
+
+  const openCopyModal = (source: ShoppingList) => {
+    const todayISO = getTodayISO();
+    const clonedItems: ShoppingItem[] = (source.items || []).map((item, idx) => ({
+      ...item,
+      id: `copy-draft-${Date.now()}-${idx}`,
+      price: Number(item.price) || 0,
+      quantity: Number(item.quantity) || 1,
+      checked: false
+    }));
+
+    const itemsSum = clonedItems.reduce(
+      (sum, it) => sum + it.price * it.quantity,
+      0
+    );
+    const initialBudgetNum =
+      Number(source.budget) > 0
+        ? Number(source.budget)
+        : Number(source.spent) > 0
+          ? Number(source.spent)
+          : itemsSum;
+
+    setCopySourceList(source);
+    setCopyFornecedor(source.fornecedor || source.name || "");
+    setCopyCategory(
+      source.category ||
+        (categories[0]
+          ? `${categories[0].description} - ${categories[0].code}`
+          : "")
+    );
+    setCopyBudget(
+      initialBudgetNum > 0 ? initialBudgetNum.toFixed(2).replace(".", ",") : ""
+    );
+    setCopyDataLancamento(todayISO);
+    setCopySolicitante(source.solicitante || userProfileName || "User");
+    setCopySetor(source.setor || "Tecnologia");
+    setCopyCentroCusto(source.centroCusto || "CC-TI-42");
+    setCopyFinalCartao(source.finalCartao || "9876");
+    setCopyParcelas(source.parcelas || 1);
+    setCopyEntrega(normalizeToISODate(source.entrega) || todayISO);
+    setCopyDestino(source.destino || "Almoxarifado Central");
+    setCopyDescricao(source.descricao || "");
+    setCopyStatus("PENDENTE");
+    setCopyItems(clonedItems);
+  };
+
+  const syncCopyBudgetFromItems = (nextItems: ShoppingItem[]) => {
+    const sum = nextItems.reduce(
+      (acc, item) => acc + (Number(item.price) || 0) * (Number(item.quantity) || 0),
+      0
+    );
+    if (sum > 0) {
+      setCopyBudget(sum.toFixed(2).replace(".", ","));
+    }
+  };
+
+  const handleUpdateCopyItem = (
+    itemId: string,
+    field: "name" | "category" | "price" | "quantity",
+    value: string | number
+  ) => {
+    setCopyItems((prev) => {
+      const next = prev.map((it) =>
+        it.id === itemId ? { ...it, [field]: value } : it
+      );
+      if (field === "price" || field === "quantity") {
+        syncCopyBudgetFromItems(next);
+      }
+      return next;
+    });
+  };
+
+  const handleAddCopyItem = () => {
+    setCopyItems((prev) => [
+      ...prev,
+      {
+        id: `copy-draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: "",
+        price: 0,
+        quantity: 1,
+        checked: false,
+        ...(copyCategory ? { category: copyCategory } : {})
+      }
+    ]);
+  };
+
+  const handleRemoveCopyItem = (itemId: string) => {
+    setCopyItems((prev) => {
+      const next = prev.filter((it) => it.id !== itemId);
+      syncCopyBudgetFromItems(next);
+      return next;
+    });
+  };
+
+  const handleConfirmCopy = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!copyFornecedor.trim()) return;
+
+    const timestamp = Date.now();
+    const cleanedItems: ShoppingItem[] = copyItems
+      .filter((it) => it.name.trim().length > 0)
+      .map((it, idx) => ({
+        id: `item-${timestamp}-${idx}`,
+        name: it.name.trim(),
+        price: Math.max(0, Number(it.price) || 0),
+        quantity: Math.max(1, Math.round(Number(it.quantity) || 1)),
+        checked: copyStatus === "CONCLUÍDO",
+        ...(it.category ? { category: it.category } : copyCategory ? { category: copyCategory } : {})
+      }));
+
+    const itemsTotal = cleanedItems.reduce(
+      (sum, it) => sum + it.price * it.quantity,
+      0
+    );
+    const parsedBudget = parseCurrencyInput(copyBudget) || itemsTotal;
+
+    const dateStr = new Date()
+      .toLocaleString("pt-BR", {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit"
+      })
+      .replace(".", "");
+
+    const finalCategory =
+      copyCategory ||
+      (categories[0]
+        ? `${categories[0].description} - ${categories[0].code}`
+        : "");
+
+    const descFallback =
+      !copyDescricao.trim() && cleanedItems.length > 0
+        ? cleanedItems
+            .map((it) => `${it.quantity} ${it.name}`)
+            .join(", ")
+        : copyDescricao.trim();
+
+    const newCopiedList: ShoppingList = {
+      id: `list-${timestamp}`,
+      name: copyFornecedor.trim(),
+      budget: parsedBudget,
+      spent:
+        copyStatus === "CONCLUÍDO"
+          ? itemsTotal > 0
+            ? itemsTotal
+            : parsedBudget
+          : 0,
+      date: dateStr,
+      category: finalCategory,
+      status: copyStatus,
+      items:
+        cleanedItems.length > 0
+          ? cleanedItems
+          : descFallback
+            ? [
+                {
+                  id: `item-${timestamp}-0`,
+                  name: descFallback,
+                  price: parsedBudget,
+                  quantity: 1,
+                  checked: copyStatus === "CONCLUÍDO",
+                  ...(finalCategory ? { category: finalCategory } : {})
+                }
+              ]
+            : [],
+      fornecedor: copyFornecedor.trim(),
+      parcelas: Math.max(1, Number(copyParcelas) || 1),
+      solicitante: copySolicitante.trim() || userProfileName || "User",
+      setor: copySetor.trim() || "Tecnologia",
+      centroCusto: copyCentroCusto.trim() || "CC-TI-42",
+      finalCartao: copyFinalCartao.trim(),
+      entrega: copyEntrega.trim(),
+      destino: copyDestino.trim() || "Almoxarifado Central",
+      descricao: descFallback,
+      dataLancamento: copyDataLancamento || getTodayISO()
+    };
+
+    onCreateList(newCopiedList);
+    setCopySourceList(null);
+    setCopySuccessNotice(
+      `Pedido copiado de "${copySourceList?.fornecedor || copySourceList?.name || "pedido anterior"}" para "${newCopiedList.fornecedor}".`
+    );
+    setTimeout(() => {
+      setCopySuccessNotice(null);
+    }, 5000);
+  };
 
   const activeList =
     shoppingLists.find((list) => list.id === selectedListId) || null;
@@ -2548,8 +2787,17 @@ export default function Lists({
                                   </button>
                                 </div>
                               ) : (
-                                <div className="inline-flex items-center gap-1">
+                                <div className="inline-flex items-center gap-0.5">
                                   <button
+                                    type="button"
+                                    onClick={() => openCopyModal(list)}
+                                    className="text-slate-400 hover:text-indigo-600 p-1.5 rounded-md hover:bg-indigo-50 transition-colors cursor-pointer"
+                                    title="Copiar pedido e repetir compra"
+                                  >
+                                    <Copy className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
                                     onClick={() => startEditing(list)}
                                     className="text-slate-400 hover:text-indigo-600 p-1.5 rounded-md hover:bg-indigo-50 transition-colors cursor-pointer"
                                     title="Editar linha"
@@ -2557,6 +2805,7 @@ export default function Lists({
                                     <Pencil className="w-3.5 h-3.5" />
                                   </button>
                                   <button
+                                    type="button"
                                     onClick={() =>
                                       setConfirmRowDeleteId(list.id)
                                     }
@@ -2717,6 +2966,16 @@ export default function Lists({
 
             <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
               <button
+                type="button"
+                onClick={() => openCopyModal(activeList)}
+                className="px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap border border-slate-200 bg-white hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 text-slate-700"
+                title="Copiar este pedido e repetir a compra alterando os dados"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copiar Pedido</span>
+              </button>
+
+              <button
                 onClick={() => toggleListStatus(activeList)}
                 className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                   activeList.status === "CONCLUÍDO"
@@ -2761,6 +3020,22 @@ export default function Lists({
               )}
             </div>
           </div>
+
+          {copySuccessNotice && (
+            <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl px-4 py-3 flex items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="font-medium">{copySuccessNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCopySuccessNotice(null)}
+                className="p-1 text-emerald-700 hover:text-emerald-900 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {/* 3-Column Workbench: Lista (Left 3) | Resumo & Adicionar Item (Center 5) | Ficha (Right 4) */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -3567,6 +3842,517 @@ export default function Lists({
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Copy / Repeat Purchase Modal */}
+      {copySourceList && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl p-6 md:p-8 max-w-4xl w-full shadow-xl border border-slate-200/80 text-xs space-y-5 my-8 max-h-[92vh] overflow-y-auto">
+            <div className="flex justify-between items-start border-b border-slate-200/80 pb-4 gap-4">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                  <span>Repetir compra</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-medium text-slate-700 truncate">
+                    Base: {copySourceList.fornecedor || copySourceList.name}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums">
+                    {formatDate(copySourceList.dataLancamento) ||
+                      copySourceList.date}
+                  </span>
+                </div>
+                <h3 className="font-headline font-bold text-xl text-slate-900 mt-1">
+                  Copiar Pedido e Ajustar Dados
+                </h3>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setCopySourceList(null)}
+                className="p-2 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-slate-700 transition-colors cursor-pointer shrink-0"
+                title="Fechar"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmCopy} className="space-y-6">
+              {/* Top Row: Status + Description */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+                <div className="md:col-span-8">
+                  <label className="block text-slate-700 font-semibold text-xs mb-1.5">
+                    Descrição do Pedido / Observações
+                  </label>
+                  <input
+                    type="text"
+                    value={copyDescricao}
+                    onChange={(e) => setCopyDescricao(e.target.value)}
+                    placeholder="Ex: Reposição mensal de suprimentos ou nome do produto principal"
+                    className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-900 font-medium placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                  />
+                </div>
+
+                <div className="md:col-span-4">
+                  <label className="block text-slate-700 font-semibold text-xs mb-1.5">
+                    Status do Novo Lançamento
+                  </label>
+                  <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setCopyStatus("PENDENTE")}
+                      className={`py-2 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        copyStatus === "PENDENTE"
+                          ? "bg-white text-amber-700 shadow-2xs font-semibold"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Pendente
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCopyStatus("CONCLUÍDO")}
+                      className={`py-2 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        copyStatus === "CONCLUÍDO"
+                          ? "bg-white text-emerald-700 shadow-2xs font-semibold"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Concluído
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* 2-Column Metadata Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-slate-100">
+                <div className="space-y-3.5">
+                  <h4 className="font-headline font-semibold text-sm text-slate-900">
+                    Faturamento e Classificação
+                  </h4>
+
+                  <div>
+                    <label className="block text-slate-700 font-medium mb-1 text-xs">
+                      Fornecedor / Estabelecimento{" "}
+                      <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={80}
+                      value={copyFornecedor}
+                      onChange={(e) => setCopyFornecedor(e.target.value)}
+                      className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-700 font-medium mb-1 text-xs">
+                      Classificação Contábil{" "}
+                      <span className="text-rose-600">*</span>
+                    </label>
+                    <select
+                      required
+                      value={copyCategory}
+                      onChange={(e) => setCopyCategory(e.target.value)}
+                      className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors cursor-pointer"
+                    >
+                      <option value="">Sem classificação</option>
+                      {copyCategory &&
+                        !categories.some(
+                          (cat) =>
+                            `${cat.description} - ${cat.code}` === copyCategory
+                        ) && (
+                          <option value={copyCategory}>{copyCategory}</option>
+                        )}
+                      {categories.map((cat) => {
+                        const val = `${cat.description} - ${cat.code}`;
+                        return (
+                          <option key={cat.id} value={val}>
+                            {cat.code} · {cat.description}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-slate-700 font-medium mb-1 text-xs">
+                        Valor Previsto (R$){" "}
+                        <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        required
+                        value={copyBudget}
+                        onChange={(e) =>
+                          setCopyBudget(
+                            e.target.value.replace(/[^0-9.,]/g, "")
+                          )
+                        }
+                        placeholder="0,00"
+                        className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono tabular-nums font-semibold focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-slate-700 font-medium text-xs">
+                          Data Lançamento{" "}
+                          <span className="text-rose-600">*</span>
+                        </label>
+                        {normalizeToISODate(
+                          copySourceList.dataLancamento || copySourceList.date
+                        ) &&
+                          normalizeToISODate(
+                            copySourceList.dataLancamento || copySourceList.date
+                          ) !== copyDataLancamento && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCopyDataLancamento(
+                                  normalizeToISODate(
+                                    copySourceList.dataLancamento ||
+                                      copySourceList.date
+                                  )
+                                )
+                              }
+                              className="text-[11px] font-medium text-indigo-600 hover:text-indigo-700 cursor-pointer"
+                            >
+                              Usar original
+                            </button>
+                          )}
+                      </div>
+                      <input
+                        type="date"
+                        required
+                        value={copyDataLancamento}
+                        onChange={(e) => setCopyDataLancamento(e.target.value)}
+                        className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono tabular-nums focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors cursor-pointer"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-slate-700 font-medium mb-1 text-xs">
+                        Final do Cartão
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={4}
+                        value={copyFinalCartao}
+                        onChange={(e) =>
+                          setCopyFinalCartao(e.target.value.replace(/\D/g, ""))
+                        }
+                        placeholder="9876"
+                        className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-mono tabular-nums focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-slate-700 font-medium mb-1 text-xs">
+                        Parcelas
+                      </label>
+                      <select
+                        value={copyParcelas}
+                        onChange={(e) =>
+                          setCopyParcelas(Number(e.target.value) || 1)
+                        }
+                        className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-medium focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors cursor-pointer"
+                      >
+                        <option value={1}>À vista (1x)</option>
+                        <option value={2}>2x no cartão</option>
+                        <option value={3}>3x no cartão</option>
+                        <option value={4}>4x no cartão</option>
+                        <option value={5}>5x no cartão</option>
+                        <option value={6}>6x no cartão</option>
+                        <option value={10}>10x no cartão</option>
+                        <option value={12}>12x no cartão</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-3.5">
+                  <h4 className="font-headline font-semibold text-sm text-slate-900">
+                    Alocação e Logística
+                  </h4>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-slate-700 font-medium mb-1 text-xs">
+                        Solicitante <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={copySolicitante}
+                        onChange={(e) => setCopySolicitante(e.target.value)}
+                        className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-slate-700 font-medium mb-1 text-xs">
+                        Setor <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={copySetor}
+                        onChange={(e) => setCopySetor(e.target.value)}
+                        className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-700 font-medium mb-1 text-xs">
+                      Centro de Custo <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={copyCentroCusto}
+                      onChange={(e) => setCopyCentroCusto(e.target.value)}
+                      className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-mono tabular-nums focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-slate-700 font-medium mb-1 text-xs">
+                        Previsão Entrega
+                      </label>
+                      <input
+                        type="date"
+                        value={copyEntrega}
+                        onChange={(e) => setCopyEntrega(e.target.value)}
+                        className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono tabular-nums focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors cursor-pointer"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-slate-700 font-medium mb-1 text-xs">
+                        Destino Final <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={copyDestino}
+                        onChange={(e) => setCopyDestino(e.target.value)}
+                        className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Editable Copied Items Section */}
+              <div className="pt-4 border-t border-slate-100 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <h4 className="font-headline font-semibold text-sm text-slate-900">
+                      Itens do Pedido
+                    </h4>
+                    <span className="text-slate-300" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-xs font-mono tabular-nums text-slate-500">
+                      {copyItems.length}{" "}
+                      {copyItems.length === 1 ? "item" : "itens"}
+                    </span>
+                    <span className="text-slate-300" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-xs font-mono tabular-nums font-semibold text-slate-900">
+                      Total R${" "}
+                      {copyItems
+                        .reduce(
+                          (sum, it) =>
+                            sum +
+                            (Number(it.price) || 0) *
+                              (Number(it.quantity) || 0),
+                          0
+                        )
+                        .toLocaleString("pt-BR", {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2
+                        })}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleAddCopyItem}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>Adicionar item</span>
+                  </button>
+                </div>
+
+                {copyItems.length > 0 ? (
+                  <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden">
+                    {copyItems.map((item, idx) => (
+                      <div
+                        key={item.id}
+                        className="p-3 bg-white grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center"
+                      >
+                        <div className="sm:col-span-4">
+                          <label className="text-[10px] text-slate-400 block mb-0.5 sm:hidden">
+                            Produto {idx + 1}
+                          </label>
+                          <input
+                            type="text"
+                            value={item.name}
+                            onChange={(e) =>
+                              handleUpdateCopyItem(
+                                item.id,
+                                "name",
+                                e.target.value
+                              )
+                            }
+                            placeholder="Nome do produto ou serviço"
+                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:bg-white focus:outline-hidden focus:border-indigo-600"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-3">
+                          <select
+                            value={item.category || ""}
+                            onChange={(e) =>
+                              handleUpdateCopyItem(
+                                item.id,
+                                "category",
+                                e.target.value
+                              )
+                            }
+                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-xs text-slate-700 focus:bg-white focus:outline-hidden focus:border-indigo-600 cursor-pointer"
+                          >
+                            <option value="">Herdar conta do pedido</option>
+                            {item.category &&
+                              !categories.some(
+                                (cat) =>
+                                  `${cat.description} - ${cat.code}` ===
+                                  item.category
+                              ) && (
+                                <option value={item.category}>
+                                  {item.category}
+                                </option>
+                              )}
+                            {categories.map((cat) => {
+                              const combined = `${cat.description} - ${cat.code}`;
+                              return (
+                                <option key={cat.id} value={combined}>
+                                  {cat.code} · {cat.description}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </div>
+
+                        <div className="sm:col-span-2">
+                          <div className="relative">
+                            <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-mono">
+                              R$
+                            </span>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={item.price}
+                              onChange={(e) =>
+                                handleUpdateCopyItem(
+                                  item.id,
+                                  "price",
+                                  parseFloat(e.target.value) || 0
+                                )
+                              }
+                              title="Preço unitário"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-7 pr-2 py-1.5 text-xs text-slate-900 font-mono tabular-nums text-right focus:bg-white focus:outline-hidden focus:border-indigo-600"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="sm:col-span-1">
+                          <input
+                            type="number"
+                            min="1"
+                            value={item.quantity}
+                            onChange={(e) =>
+                              handleUpdateCopyItem(
+                                item.id,
+                                "quantity",
+                                Math.max(1, parseInt(e.target.value, 10) || 1)
+                              )
+                            }
+                            title="Quantidade"
+                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-xs text-slate-900 font-mono tabular-nums text-center focus:bg-white focus:outline-hidden focus:border-indigo-600"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-2 flex items-center justify-between sm:justify-end gap-2">
+                          <span className="font-mono tabular-nums font-semibold text-slate-900 text-xs">
+                            R${" "}
+                            {(
+                              (Number(item.price) || 0) *
+                              (Number(item.quantity) || 0)
+                            ).toLocaleString("pt-BR", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2
+                            })}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCopyItem(item.id)}
+                            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                            title="Remover item"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="py-5 px-4 border border-dashed border-slate-200 rounded-xl text-center text-slate-500 text-xs">
+                    Nenhum item detalhado. Caso deseje, clique em &ldquo;Adicionar item&rdquo; ou utilize apenas o valor previsto acima.
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="flex flex-col sm:flex-row justify-between items-center pt-4 border-t border-slate-200/80 gap-4">
+                <span className="text-xs text-slate-500">
+                  {copyStatus === "CONCLUÍDO"
+                    ? "O novo pedido será registrado já como Concluído com o valor realizado."
+                    : "O novo pedido será criado como Pendente para acompanhamento e conferência."}
+                </span>
+
+                <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setCopySourceList(null)}
+                    className="px-5 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-2 px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Criar Cópia do Pedido</span>
+                  </button>
+                </div>
+              </div>
+            </form>
           </div>
         </div>
       )}
