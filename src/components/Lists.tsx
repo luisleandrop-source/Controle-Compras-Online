@@ -31,7 +31,14 @@ import {
   Copy
 } from "lucide-react";
 import * as XLSX from "xlsx";
-import { ShoppingList, ShoppingItem, AppCategory } from "../types";
+import {
+  ShoppingList,
+  ShoppingItem,
+  AppCategory,
+  toUpperPT,
+  applyUpperChange,
+  normalizeShoppingListUppercase
+} from "../types";
 
 interface ListsProps {
   shoppingLists: ShoppingList[];
@@ -287,13 +294,13 @@ const getColumnDisplayValue = (list: ShoppingList, col: SortColumn): string => {
       return parsed.code ? `${parsed.code} · ${parsed.desc}` : parsed.desc;
     }
     case "solicitante":
-      return (list.solicitante || "User").trim();
+      return (list.solicitante || "USER").trim();
     case "centroCusto":
       return (list.centroCusto || "CC-TI-42").trim();
     case "cartao":
       return `Final ${(list.finalCartao || "9876").trim()}`;
     case "destino": {
-      const dest = (list.destino || "Almoxarifado").trim();
+      const dest = (list.destino || "ALMOXARIFADO").trim();
       const ent = list.entrega ? formatDate(list.entrega) : "";
       return ent && ent !== "-" ? `${dest} · ${ent}` : dest;
     }
@@ -479,6 +486,7 @@ export default function Lists({
     const clonedItems: ShoppingItem[] = (source.items || []).map((item, idx) => ({
       ...item,
       id: `copy-draft-${Date.now()}-${idx}`,
+      name: toUpperPT(item.name || ""),
       price: Number(item.price) || 0,
       quantity: Number(item.quantity) || 1,
       checked: false
@@ -496,7 +504,7 @@ export default function Lists({
           : itemsSum;
 
     setCopySourceList(source);
-    setCopyFornecedor(source.fornecedor || source.name || "");
+    setCopyFornecedor(toUpperPT(source.fornecedor || source.name || ""));
     setCopyCategory(
       source.category ||
         (categories[0]
@@ -507,14 +515,14 @@ export default function Lists({
       initialBudgetNum > 0 ? initialBudgetNum.toFixed(2).replace(".", ",") : ""
     );
     setCopyDataLancamento(todayISO);
-    setCopySolicitante(source.solicitante || userProfileName || "User");
-    setCopySetor(source.setor || "Tecnologia");
-    setCopyCentroCusto(source.centroCusto || "CC-TI-42");
+    setCopySolicitante(toUpperPT(source.solicitante || userProfileName || "USER"));
+    setCopySetor(toUpperPT(source.setor || "TECNOLOGIA"));
+    setCopyCentroCusto(toUpperPT(source.centroCusto || "CC-TI-42"));
     setCopyFinalCartao(source.finalCartao || "9876");
     setCopyParcelas(source.parcelas || 1);
     setCopyEntrega(normalizeToISODate(source.entrega) || todayISO);
-    setCopyDestino(source.destino || "Almoxarifado Central");
-    setCopyDescricao(source.descricao || "");
+    setCopyDestino(toUpperPT(source.destino || "ALMOXARIFADO CENTRAL"));
+    setCopyDescricao(toUpperPT(source.descricao || ""));
     setCopyStatus("PENDENTE");
     setCopyItems(clonedItems);
   };
@@ -534,9 +542,11 @@ export default function Lists({
     field: "name" | "category" | "price" | "quantity",
     value: string | number
   ) => {
+    const normalizedValue =
+      field === "name" ? toUpperPT(String(value)) : value;
     setCopyItems((prev) => {
       const next = prev.map((it) =>
-        it.id === itemId ? { ...it, [field]: value } : it
+        it.id === itemId ? { ...it, [field]: normalizedValue } : it
       );
       if (field === "price" || field === "quantity") {
         syncCopyBudgetFromItems(next);
@@ -611,9 +621,9 @@ export default function Lists({
             .join(", ")
         : copyDescricao.trim();
 
-    const newCopiedList: ShoppingList = {
+    const newCopiedList: ShoppingList = normalizeShoppingListUppercase({
       id: `list-${timestamp}`,
-      name: copyFornecedor.trim(),
+      name: toUpperPT(copyFornecedor.trim()),
       budget: parsedBudget,
       spent:
         copyStatus === "CONCLUÍDO"
@@ -631,7 +641,7 @@ export default function Lists({
             ? [
                 {
                   id: `item-${timestamp}-0`,
-                  name: descFallback,
+                  name: toUpperPT(descFallback),
                   price: parsedBudget,
                   quantity: 1,
                   checked: copyStatus === "CONCLUÍDO",
@@ -639,17 +649,17 @@ export default function Lists({
                 }
               ]
             : [],
-      fornecedor: copyFornecedor.trim(),
+      fornecedor: toUpperPT(copyFornecedor.trim()),
       parcelas: Math.max(1, Number(copyParcelas) || 1),
-      solicitante: copySolicitante.trim() || userProfileName || "User",
-      setor: copySetor.trim() || "Tecnologia",
-      centroCusto: copyCentroCusto.trim() || "CC-TI-42",
+      solicitante: toUpperPT(copySolicitante.trim() || userProfileName || "USER"),
+      setor: toUpperPT(copySetor.trim() || "TECNOLOGIA"),
+      centroCusto: toUpperPT(copyCentroCusto.trim() || "CC-TI-42"),
       finalCartao: copyFinalCartao.trim(),
       entrega: copyEntrega.trim(),
-      destino: copyDestino.trim() || "Almoxarifado Central",
-      descricao: descFallback,
+      destino: toUpperPT(copyDestino.trim() || "ALMOXARIFADO CENTRAL"),
+      descricao: toUpperPT(descFallback),
       dataLancamento: copyDataLancamento || getTodayISO()
-    };
+    });
 
     onCreateList(newCopiedList);
     setCopySourceList(null);
@@ -745,40 +755,41 @@ export default function Lists({
   }, [selectedListId]);
 
   const startEditingFicha = (list: ShoppingList) => {
-    setFichaFornecedor(list.fornecedor || list.name || "");
+    setFichaFornecedor(toUpperPT(list.fornecedor || list.name || ""));
     setFichaCategory(list.category || "");
     setFichaBudget(list.budget || 0);
     setFichaDataLancamento(normalizeToISODate(list.dataLancamento || list.date));
-    setFichaSolicitante(list.solicitante || userProfileName || "User");
-    setFichaSetor(list.setor || "Tecnologia");
-    setFichaCentroCusto(list.centroCusto || "CC-TI-42");
+    setFichaSolicitante(toUpperPT(list.solicitante || userProfileName || "USER"));
+    setFichaSetor(toUpperPT(list.setor || "TECNOLOGIA"));
+    setFichaCentroCusto(toUpperPT(list.centroCusto || "CC-TI-42"));
     setFichaFinalCartao(list.finalCartao || "9876");
     setFichaParcelas(list.parcelas || 1);
     setFichaEntrega(normalizeToISODate(list.entrega));
-    setFichaDestino(list.destino || "Almoxarifado Central");
-    setFichaDescricao(list.descricao || "");
+    setFichaDestino(toUpperPT(list.destino || "ALMOXARIFADO CENTRAL"));
+    setFichaDescricao(toUpperPT(list.descricao || ""));
     setIsEditingFicha(true);
   };
 
   const saveFichaChanges = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeList) return;
-    const updated: ShoppingList = {
+    const updated: ShoppingList = normalizeShoppingListUppercase({
       ...activeList,
-      name: fichaFornecedor.trim() || activeList.name,
-      fornecedor: fichaFornecedor.trim() || activeList.fornecedor,
+      name: toUpperPT(fichaFornecedor.trim()) || activeList.name,
+      fornecedor:
+        toUpperPT(fichaFornecedor.trim()) || activeList.fornecedor,
       category: fichaCategory,
       budget: Number(fichaBudget) || 0,
       dataLancamento: fichaDataLancamento || activeList.dataLancamento,
-      solicitante: fichaSolicitante.trim(),
-      setor: fichaSetor.trim(),
-      centroCusto: fichaCentroCusto.trim(),
+      solicitante: toUpperPT(fichaSolicitante.trim()),
+      setor: toUpperPT(fichaSetor.trim()),
+      centroCusto: toUpperPT(fichaCentroCusto.trim()),
       finalCartao: fichaFinalCartao.trim(),
       parcelas: Number(fichaParcelas) || 1,
       entrega: fichaEntrega,
-      destino: fichaDestino.trim(),
-      descricao: fichaDescricao.trim()
-    };
+      destino: toUpperPT(fichaDestino.trim()),
+      descricao: toUpperPT(fichaDescricao.trim())
+    });
     onUpdateList(updated);
     setIsEditingFicha(false);
   };
@@ -786,35 +797,35 @@ export default function Lists({
   const startEditing = (list: ShoppingList) => {
     setEditingId(list.id);
     setEditDate(normalizeToISODate(list.dataLancamento || list.date));
-    setEditFornecedor(list.fornecedor || list.name || "");
+    setEditFornecedor(toUpperPT(list.fornecedor || list.name || ""));
     setEditCategory(list.category || "");
     setEditParcelas(list.parcelas || 1);
     setEditSpent(list.spent || 0);
-    setEditSolicitante(list.solicitante || "User");
-    setEditSetor(list.setor || "Tecnologia");
-    setEditCentroCusto(list.centroCusto || "CC-TI-42");
+    setEditSolicitante(toUpperPT(list.solicitante || "USER"));
+    setEditSetor(toUpperPT(list.setor || "TECNOLOGIA"));
+    setEditCentroCusto(toUpperPT(list.centroCusto || "CC-TI-42"));
     setEditFinalCartao(list.finalCartao || "9876");
     setEditEntrega(normalizeToISODate(list.entrega));
-    setEditDestino(list.destino || "Almoxarifado");
+    setEditDestino(toUpperPT(list.destino || "ALMOXARIFADO"));
   };
 
   const saveRowEditing = (list: ShoppingList) => {
-    const updated: ShoppingList = {
+    const updated: ShoppingList = normalizeShoppingListUppercase({
       ...list,
       date: editDate || list.date,
       dataLancamento: editDate || list.dataLancamento,
-      name: editFornecedor || list.fornecedor || list.name,
-      fornecedor: editFornecedor,
+      name: toUpperPT(editFornecedor) || list.fornecedor || list.name,
+      fornecedor: toUpperPT(editFornecedor),
       category: editCategory,
       parcelas: Number(editParcelas) || 1,
       spent: Number(editSpent) || 0,
-      solicitante: editSolicitante,
-      setor: editSetor,
-      centroCusto: editCentroCusto,
+      solicitante: toUpperPT(editSolicitante),
+      setor: toUpperPT(editSetor),
+      centroCusto: toUpperPT(editCentroCusto),
       finalCartao: editFinalCartao,
       entrega: editEntrega,
-      destino: editDestino
-    };
+      destino: toUpperPT(editDestino)
+    });
     onUpdateList(updated);
     setEditingId(null);
   };
@@ -1134,12 +1145,12 @@ export default function Lists({
         Produtos: list.descricao || itemsStr || "",
         "Valor Total (R$)": list.spent,
         Parcelas: list.parcelas || 1,
-        Solicitante: list.solicitante || "User",
-        Setor: list.setor || "Tecnologia",
+        Solicitante: list.solicitante || "USER",
+        Setor: list.setor || "TECNOLOGIA",
         "Centro de Custo": list.centroCusto || "CC-TI-42",
         "Final Cartão": list.finalCartao || "9876",
         "Previsão de Entrega": formatExcelDate(list.entrega),
-        Destino: list.destino || "Almoxarifado",
+        Destino: list.destino || "ALMOXARIFADO",
         Descrição: list.descricao || "",
         Status: list.status || "PENDENTE"
       };
@@ -1547,7 +1558,7 @@ export default function Lists({
               ? "PENDENTE"
               : "CONCLUÍDO";
 
-          return {
+          return normalizeShoppingListUppercase({
             id,
             name: fornecedor,
             budget: spentVal || 100,
@@ -1566,7 +1577,7 @@ export default function Lists({
             destino,
             descricao,
             dataLancamento: dateVal
-          };
+          });
         });
 
         if (importedLists.length > 0) {
@@ -1616,7 +1627,7 @@ export default function Lists({
 
     const newItem: ShoppingItem = {
       id: `item-${Date.now()}`,
-      name: newItemName.trim(),
+      name: toUpperPT(newItemName.trim()),
       price,
       quantity: qty,
       checked: activeList.status === "CONCLUÍDO",
@@ -2614,9 +2625,9 @@ export default function Lists({
                                   value={editFornecedor}
                                   onClick={(e) => e.stopPropagation()}
                                   onChange={(e) =>
-                                    setEditFornecedor(e.target.value)
+                                    applyUpperChange(e, setEditFornecedor)
                                   }
-                                  className="bg-white border border-slate-300 rounded px-2 py-1 text-xs text-slate-900 font-semibold w-40 focus:outline-hidden focus:border-indigo-600"
+                                  className="bg-white border border-slate-300 rounded px-2 py-1 text-xs text-slate-900 font-semibold uppercase w-40 focus:outline-hidden focus:border-indigo-600"
                                 />
                               ) : (
                                 list.fornecedor || list.name
@@ -2736,12 +2747,12 @@ export default function Lists({
                                   value={editSolicitante}
                                   onClick={(e) => e.stopPropagation()}
                                   onChange={(e) =>
-                                    setEditSolicitante(e.target.value)
+                                    applyUpperChange(e, setEditSolicitante)
                                   }
-                                  className="bg-white border border-slate-300 rounded px-2 py-1 text-xs text-slate-900 w-24 focus:outline-hidden focus:border-indigo-600"
+                                  className="bg-white border border-slate-300 rounded px-2 py-1 text-xs text-slate-900 uppercase w-24 focus:outline-hidden focus:border-indigo-600"
                                 />
                               ) : (
-                                list.solicitante || "User"
+                                list.solicitante || "USER"
                               )}
                             </td>
 
@@ -2752,9 +2763,9 @@ export default function Lists({
                                   value={editCentroCusto}
                                   onClick={(e) => e.stopPropagation()}
                                   onChange={(e) =>
-                                    setEditCentroCusto(e.target.value)
+                                    applyUpperChange(e, setEditCentroCusto)
                                   }
-                                  className="bg-white border border-slate-300 rounded px-2 py-1 text-xs text-slate-900 font-mono tabular-nums w-24 focus:outline-hidden focus:border-indigo-600"
+                                  className="bg-white border border-slate-300 rounded px-2 py-1 text-xs text-slate-900 font-mono tabular-nums uppercase w-24 focus:outline-hidden focus:border-indigo-600"
                                 />
                               ) : (
                                 list.centroCusto || "CC-TI-42"
@@ -2780,7 +2791,7 @@ export default function Lists({
 
                             <td
                               className="px-3 py-2 text-slate-600 max-w-[180px] truncate whitespace-nowrap"
-                              title={`${list.destino || "Almoxarifado"} · ${formatDate(list.entrega)}`}
+                              title={`${list.destino || "ALMOXARIFADO"} · ${formatDate(list.entrega)}`}
                             >
                               {isEditing ? (
                                 <div
@@ -2791,9 +2802,9 @@ export default function Lists({
                                     type="text"
                                     value={editDestino}
                                     onChange={(e) =>
-                                      setEditDestino(e.target.value)
+                                      applyUpperChange(e, setEditDestino)
                                     }
-                                    className="bg-white border border-slate-300 rounded px-2 py-1 text-xs text-slate-900 w-24 focus:outline-hidden focus:border-indigo-600"
+                                    className="bg-white border border-slate-300 rounded px-2 py-1 text-xs text-slate-900 uppercase w-24 focus:outline-hidden focus:border-indigo-600"
                                   />
                                   <input
                                     type="date"
@@ -2806,7 +2817,7 @@ export default function Lists({
                                 </div>
                               ) : (
                                 <span>
-                                  {list.destino || "Almoxarifado"}
+                                  {list.destino || "ALMOXARIFADO"}
                                   {list.entrega && (
                                     <span className="text-slate-400 font-mono tabular-nums">
                                       {" "}
@@ -3387,9 +3398,9 @@ export default function Lists({
                         type="text"
                         required
                         value={newItemName}
-                        onChange={(e) => setNewItemName(e.target.value)}
+                        onChange={(e) => applyUpperChange(e, setNewItemName)}
                         placeholder="Ex: Cesto de fritura 30 cm, Resma Papel A4..."
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 uppercase placeholder:normal-case placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                       />
                     </div>
 
@@ -3640,8 +3651,8 @@ export default function Lists({
                       type="text"
                       required
                       value={fichaFornecedor}
-                      onChange={(e) => setFichaFornecedor(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-medium focus:bg-white focus:outline-hidden focus:border-indigo-600"
+                      onChange={(e) => applyUpperChange(e, setFichaFornecedor)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-medium uppercase focus:bg-white focus:outline-hidden focus:border-indigo-600"
                     />
                   </div>
 
@@ -3701,8 +3712,10 @@ export default function Lists({
                       <input
                         type="text"
                         value={fichaSolicitante}
-                        onChange={(e) => setFichaSolicitante(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:outline-hidden focus:border-indigo-600"
+                        onChange={(e) =>
+                          applyUpperChange(e, setFichaSolicitante)
+                        }
+                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 uppercase focus:bg-white focus:outline-hidden focus:border-indigo-600"
                       />
                     </div>
                     <div>
@@ -3712,8 +3725,8 @@ export default function Lists({
                       <input
                         type="text"
                         value={fichaSetor}
-                        onChange={(e) => setFichaSetor(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:outline-hidden focus:border-indigo-600"
+                        onChange={(e) => applyUpperChange(e, setFichaSetor)}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 uppercase focus:bg-white focus:outline-hidden focus:border-indigo-600"
                       />
                     </div>
                   </div>
@@ -3726,8 +3739,10 @@ export default function Lists({
                       <input
                         type="text"
                         value={fichaCentroCusto}
-                        onChange={(e) => setFichaCentroCusto(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 text-slate-900 font-mono tabular-nums focus:bg-white focus:outline-hidden focus:border-indigo-600"
+                        onChange={(e) =>
+                          applyUpperChange(e, setFichaCentroCusto)
+                        }
+                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 text-slate-900 font-mono tabular-nums uppercase focus:bg-white focus:outline-hidden focus:border-indigo-600"
                       />
                     </div>
                     <div>
@@ -3780,8 +3795,8 @@ export default function Lists({
                       <input
                         type="text"
                         value={fichaDestino}
-                        onChange={(e) => setFichaDestino(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:outline-hidden focus:border-indigo-600"
+                        onChange={(e) => applyUpperChange(e, setFichaDestino)}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 uppercase focus:bg-white focus:outline-hidden focus:border-indigo-600"
                       />
                     </div>
                   </div>
@@ -3793,8 +3808,8 @@ export default function Lists({
                     <textarea
                       rows={2}
                       value={fichaDescricao}
-                      onChange={(e) => setFichaDescricao(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:outline-hidden focus:border-indigo-600 resize-none"
+                      onChange={(e) => applyUpperChange(e, setFichaDescricao)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 uppercase focus:bg-white focus:outline-hidden focus:border-indigo-600 resize-none"
                     />
                   </div>
 
@@ -3850,14 +3865,14 @@ export default function Lists({
                     <div className="py-2.5 flex justify-between gap-4">
                       <dt className="text-slate-500">Solicitante</dt>
                       <dd className="text-right font-semibold text-slate-900">
-                        {activeList.solicitante || "User"}
+                        {activeList.solicitante || "USER"}
                       </dd>
                     </div>
 
                     <div className="py-2.5 flex justify-between gap-4">
                       <dt className="text-slate-500">Setor / Departamento</dt>
                       <dd className="text-right font-medium text-slate-800">
-                        {activeList.setor || "Tecnologia"}
+                        {activeList.setor || "TECNOLOGIA"}
                       </dd>
                     </div>
 
@@ -3896,7 +3911,7 @@ export default function Lists({
                     <div className="py-2.5 flex justify-between gap-4">
                       <dt className="text-slate-500">Destino Final</dt>
                       <dd className="text-right font-medium text-slate-900">
-                        {activeList.destino || "Almoxarifado Central"}
+                        {activeList.destino || "ALMOXARIFADO CENTRAL"}
                       </dd>
                     </div>
                   </dl>
@@ -3964,9 +3979,9 @@ export default function Lists({
                   <input
                     type="text"
                     value={copyDescricao}
-                    onChange={(e) => setCopyDescricao(e.target.value)}
+                    onChange={(e) => applyUpperChange(e, setCopyDescricao)}
                     placeholder="Ex: Reposição mensal de suprimentos ou nome do produto principal"
-                    className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-900 font-medium placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                    className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-900 font-medium uppercase placeholder:normal-case placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                   />
                 </div>
 
@@ -4018,8 +4033,8 @@ export default function Lists({
                       required
                       maxLength={80}
                       value={copyFornecedor}
-                      onChange={(e) => setCopyFornecedor(e.target.value)}
-                      className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                      onChange={(e) => applyUpperChange(e, setCopyFornecedor)}
+                      className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium uppercase focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                     />
                   </div>
 
@@ -4167,8 +4182,8 @@ export default function Lists({
                         type="text"
                         required
                         value={copySolicitante}
-                        onChange={(e) => setCopySolicitante(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                        onChange={(e) => applyUpperChange(e, setCopySolicitante)}
+                        className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium uppercase focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                       />
                     </div>
 
@@ -4180,8 +4195,8 @@ export default function Lists({
                         type="text"
                         required
                         value={copySetor}
-                        onChange={(e) => setCopySetor(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                        onChange={(e) => applyUpperChange(e, setCopySetor)}
+                        className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium uppercase focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                       />
                     </div>
                   </div>
@@ -4194,8 +4209,8 @@ export default function Lists({
                       type="text"
                       required
                       value={copyCentroCusto}
-                      onChange={(e) => setCopyCentroCusto(e.target.value)}
-                      className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-mono tabular-nums focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                      onChange={(e) => applyUpperChange(e, setCopyCentroCusto)}
+                      className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-mono tabular-nums uppercase focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                     />
                   </div>
 
@@ -4220,8 +4235,8 @@ export default function Lists({
                         type="text"
                         required
                         value={copyDestino}
-                        onChange={(e) => setCopyDestino(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                        onChange={(e) => applyUpperChange(e, setCopyDestino)}
+                        className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium uppercase focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                       />
                     </div>
                   </div>
@@ -4286,15 +4301,25 @@ export default function Lists({
                           <input
                             type="text"
                             value={item.name}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const input = e.target;
+                              const start = input.selectionStart;
+                              const end = input.selectionEnd;
                               handleUpdateCopyItem(
                                 item.id,
                                 "name",
-                                e.target.value
-                              )
-                            }
+                                toUpperPT(input.value)
+                              );
+                              if (start !== null && end !== null) {
+                                requestAnimationFrame(() => {
+                                  if (document.activeElement === input) {
+                                    input.setSelectionRange(start, end);
+                                  }
+                                });
+                              }
+                            }}
                             placeholder="Nome do produto ou serviço"
-                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:bg-white focus:outline-hidden focus:border-indigo-600"
+                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 uppercase placeholder:normal-case focus:bg-white focus:outline-hidden focus:border-indigo-600"
                           />
                         </div>
 

@@ -13,7 +13,13 @@ import {
   ArrowRight,
   FileSpreadsheet
 } from "lucide-react";
-import { ShoppingList, AppCategory } from "../types";
+import {
+  ShoppingList,
+  AppCategory,
+  toUpperPT,
+  applyUpperChange,
+  normalizeShoppingListUppercase
+} from "../types";
 
 interface NewPurchaseProps {
   categories: AppCategory[];
@@ -39,15 +45,15 @@ export default function NewPurchase({
   const [formFinalCartao, setFormFinalCartao] = useState("9876");
   const [formParcelas, setFormParcelas] = useState("1");
   const [formSolicitante, setFormSolicitante] = useState(
-    userProfileName || "User"
+    toUpperPT(userProfileName || "USER")
   );
-  const [formSetor, setFormSetor] = useState("Tecnologia");
+  const [formSetor, setFormSetor] = useState("TECNOLOGIA");
   const [formCentroCusto, setFormCentroCusto] = useState("CC-TI-42");
   const [formEntrega, setFormEntrega] = useState(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   });
-  const [formDestino, setFormDestino] = useState("Almoxarifado Central");
+  const [formDestino, setFormDestino] = useState("ALMOXARIFADO CENTRAL");
   const [successFeedback, setSuccessFeedback] = useState<{
     name: string;
     budget: number;
@@ -69,7 +75,7 @@ export default function NewPurchase({
 
   useEffect(() => {
     if (userProfileName) {
-      setFormSolicitante(userProfileName);
+      setFormSolicitante(toUpperPT(userProfileName));
     }
   }, [userProfileName]);
 
@@ -100,9 +106,9 @@ export default function NewPurchase({
         ? `${categories[0].description} - ${categories[0].code}`
         : "");
 
-    const newShoppingList: ShoppingList = {
+    const newShoppingList: ShoppingList = normalizeShoppingListUppercase({
       id: `list-${Date.now()}`,
-      name: formName.trim(),
+      name: toUpperPT(formName.trim()),
       budget: budgetVal,
       spent: 0,
       date: dateStr,
@@ -112,7 +118,7 @@ export default function NewPurchase({
         ? [
             {
               id: `item-${Date.now()}`,
-              name: formDescricao.trim(),
+              name: toUpperPT(formDescricao.trim()),
               price: budgetVal,
               quantity: 1,
               checked: false,
@@ -120,17 +126,17 @@ export default function NewPurchase({
             }
           ]
         : [],
-      fornecedor: formName.trim(),
+      fornecedor: toUpperPT(formName.trim()),
       parcelas: parseInt(formParcelas) || 1,
-      solicitante: formSolicitante.trim(),
-      setor: formSetor.trim(),
-      centroCusto: formCentroCusto.trim(),
+      solicitante: toUpperPT(formSolicitante.trim()),
+      setor: toUpperPT(formSetor.trim()),
+      centroCusto: toUpperPT(formCentroCusto.trim()),
       finalCartao: formFinalCartao.trim(),
       entrega: formEntrega.trim(),
-      destino: formDestino.trim(),
-      descricao: formDescricao.trim(),
+      destino: toUpperPT(formDestino.trim()),
+      descricao: toUpperPT(formDescricao.trim()),
       dataLancamento: formDataLancamento
-    };
+    });
 
     onCreateList(newShoppingList);
     setSuccessFeedback({ name: newShoppingList.name, budget: budgetVal });
@@ -242,9 +248,9 @@ export default function NewPurchase({
             required
             id="input-product-desc"
             value={formDescricao}
-            onChange={(e) => setFormDescricao(e.target.value)}
+            onChange={(e) => applyUpperChange(e, setFormDescricao)}
             placeholder="Ex: Notebook Dell Inspiron 15, Kit 5 Cadeiras Ergonômicas"
-            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-900 font-medium text-sm placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-900 font-medium text-sm uppercase placeholder:normal-case placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
           />
           <p className="text-xs text-slate-500 mt-1.5">
             Este item será vinculado automaticamente à ficha do lançamento, onde
@@ -281,9 +287,9 @@ export default function NewPurchase({
                   id="input-fornecedor"
                   maxLength={60}
                   value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
+                  onChange={(e) => applyUpperChange(e, setFormName)}
                   placeholder="Ex: Leroy Merlin, Dell Computadores"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-medium placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-medium uppercase placeholder:normal-case placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                 />
               </div>
 
@@ -430,9 +436,9 @@ export default function NewPurchase({
                     required
                     id="input-solicitante"
                     value={formSolicitante}
-                    onChange={(e) => setFormSolicitante(e.target.value)}
+                    onChange={(e) => applyUpperChange(e, setFormSolicitante)}
                     placeholder="Responsável"
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-medium uppercase placeholder:normal-case focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                   />
                 </div>
 
@@ -448,9 +454,9 @@ export default function NewPurchase({
                     required
                     id="input-setor"
                     value={formSetor}
-                    onChange={(e) => setFormSetor(e.target.value)}
+                    onChange={(e) => applyUpperChange(e, setFormSetor)}
                     placeholder="Ex: Tecnologia"
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-medium uppercase placeholder:normal-case focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                   />
                 </div>
               </div>
@@ -468,9 +474,9 @@ export default function NewPurchase({
                   required
                   id="input-centro-custo"
                   value={formCentroCusto}
-                  onChange={(e) => setFormCentroCusto(e.target.value)}
+                  onChange={(e) => applyUpperChange(e, setFormCentroCusto)}
                   placeholder="Ex: CC-TI-42"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-mono tabular-nums focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-mono tabular-nums uppercase placeholder:normal-case focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                 />
               </div>
 
@@ -506,9 +512,9 @@ export default function NewPurchase({
                     required
                     id="input-destino"
                     value={formDestino}
-                    onChange={(e) => setFormDestino(e.target.value)}
+                    onChange={(e) => applyUpperChange(e, setFormDestino)}
                     placeholder="Almoxarifado"
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-medium uppercase placeholder:normal-case focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                   />
                 </div>
               </div>

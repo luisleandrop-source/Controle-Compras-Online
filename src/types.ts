@@ -1,4 +1,27 @@
-export const APP_VERSION = "2.6.0";
+import type { ChangeEvent } from "react";
+
+export const APP_VERSION = "2.7.0";
+
+export const toUpperPT = (value: string): string =>
+  value.toLocaleUpperCase("pt-BR");
+
+export const applyUpperChange = (
+  e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
+  setter: (value: string) => void
+): void => {
+  const input = e.target;
+  const start = input.selectionStart;
+  const end = input.selectionEnd;
+  const upperValue = toUpperPT(input.value);
+  setter(upperValue);
+  if (start !== null && end !== null) {
+    requestAnimationFrame(() => {
+      if (document.activeElement === input) {
+        input.setSelectionRange(start, end);
+      }
+    });
+  }
+};
 
 export interface ShoppingItem {
   id: string;
@@ -31,6 +54,65 @@ export interface ShoppingList {
   descricao?: string;        // Descrição do Produto / Compra (Product Description)
   dataLancamento?: string;   // Data de Lançamento da Compra (Entry date)
 }
+
+export const normalizeShoppingListUppercase = (
+  list: ShoppingList
+): ShoppingList => {
+  const rawItems = Array.isArray(list.items) ? list.items : [];
+  const normalizedItems = rawItems.map((item) => ({
+    ...item,
+    name: typeof item.name === "string" ? toUpperPT(item.name) : ""
+  }));
+
+  return {
+    ...list,
+    name: typeof list.name === "string" ? toUpperPT(list.name) : "",
+    ...(list.fornecedor !== undefined
+      ? { fornecedor: toUpperPT(list.fornecedor) }
+      : {}),
+    ...(list.descricao !== undefined
+      ? { descricao: toUpperPT(list.descricao) }
+      : {}),
+    ...(list.solicitante !== undefined
+      ? { solicitante: toUpperPT(list.solicitante) }
+      : {}),
+    ...(list.setor !== undefined ? { setor: toUpperPT(list.setor) } : {}),
+    ...(list.centroCusto !== undefined
+      ? { centroCusto: toUpperPT(list.centroCusto) }
+      : {}),
+    ...(list.destino !== undefined ? { destino: toUpperPT(list.destino) } : {}),
+    items: normalizedItems
+  };
+};
+
+export const hasShoppingListTextDiff = (
+  raw: ShoppingList,
+  normalized: ShoppingList
+): boolean => {
+  if (
+    raw.name !== normalized.name ||
+    raw.category !== normalized.category ||
+    raw.fornecedor !== normalized.fornecedor ||
+    raw.descricao !== normalized.descricao ||
+    raw.solicitante !== normalized.solicitante ||
+    raw.setor !== normalized.setor ||
+    raw.centroCusto !== normalized.centroCusto ||
+    raw.destino !== normalized.destino
+  ) {
+    return true;
+  }
+
+  const rawItems = Array.isArray(raw.items) ? raw.items : [];
+  const normItems = Array.isArray(normalized.items) ? normalized.items : [];
+  if (rawItems.length !== normItems.length) return true;
+
+  for (let i = 0; i < normItems.length; i++) {
+    if (rawItems[i]?.name !== normItems[i]?.name) {
+      return true;
+    }
+  }
+  return false;
+};
 
 export interface Expense {
   id: string;

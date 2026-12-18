@@ -9,7 +9,13 @@ import {
   ScanLine,
   FileText
 } from "lucide-react";
-import { ShoppingItem, ShoppingList, CategoryType } from "../types";
+import {
+  ShoppingItem,
+  ShoppingList,
+  CategoryType,
+  toUpperPT,
+  normalizeShoppingListUppercase
+} from "../types";
 
 interface ScanReceiptModalProps {
   isOpen: boolean;
@@ -194,7 +200,7 @@ export default function ScanReceiptModal({
 
     const shoppingItems: ShoppingItem[] = parsedResult.items.map((it, idx) => ({
       id: `scanned-item-${Date.now()}-${idx}`,
-      name: it.name,
+      name: toUpperPT(it.name),
       price: it.price,
       quantity: it.quantity,
       checked: true,
@@ -210,26 +216,26 @@ export default function ScanReceiptModal({
       })
       .replace(".", "");
 
-    const newShoppingList: ShoppingList = {
+    const newShoppingList: ShoppingList = normalizeShoppingListUppercase({
       id: `scanned-list-${Date.now()}`,
-      name: parsedResult.storeName,
+      name: toUpperPT(parsedResult.storeName),
       budget: parsedResult.totalAmount,
       spent: parsedResult.totalAmount,
       date: dateFormatted,
       category: parsedResult.category,
       status: "CONCLUÍDO",
       items: shoppingItems,
-      fornecedor: parsedResult.fornecedor || parsedResult.storeName,
+      fornecedor: toUpperPT(parsedResult.fornecedor || parsedResult.storeName),
       parcelas: parsedResult.parcelas || 1,
-      solicitante: parsedResult.solicitante || "User",
-      setor: parsedResult.setor || "Tecnologia",
-      centroCusto: parsedResult.centroCusto || "CC-TI-42",
+      solicitante: toUpperPT(parsedResult.solicitante || "USER"),
+      setor: toUpperPT(parsedResult.setor || "TECNOLOGIA"),
+      centroCusto: toUpperPT(parsedResult.centroCusto || "CC-TI-42"),
       finalCartao: parsedResult.finalCartao || "9876",
       entrega:
         parsedResult.entrega || new Date().toISOString().split("T")[0],
-      destino: parsedResult.destino || "Almoxarifado Central",
+      destino: toUpperPT(parsedResult.destino || "ALMOXARIFADO CENTRAL"),
       dataLancamento: new Date().toISOString().split("T")[0]
-    };
+    });
 
     onReceiptProcessed(newShoppingList);
     onClose();
@@ -413,7 +419,7 @@ export default function ScanReceiptModal({
                     Estabelecimento
                   </span>
                   <span className="font-semibold text-xs text-slate-900 mt-0.5 block">
-                    {parsedResult.storeName}
+                    {toUpperPT(parsedResult.storeName)}
                   </span>
                 </div>
                 <div className="py-2 sm:py-0 sm:px-4">
@@ -455,7 +461,7 @@ export default function ScanReceiptModal({
                       {parsedResult.items.map((it, idx) => (
                         <tr key={idx} className="hover:bg-slate-50/70">
                           <td className="py-2 px-4 font-medium text-slate-900 max-w-xs truncate">
-                            {it.name}
+                            {toUpperPT(it.name)}
                           </td>
                           <td className="py-2 px-3 text-center font-mono tabular-nums text-slate-600">
                             {it.quantity}x

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
   LayoutDashboard,
   ShoppingCart,
@@ -29,7 +29,11 @@ import {
   ShoppingList,
   CategoryType,
   AppCategory,
-  INITIAL_APP_CATEGORIES
+  INITIAL_APP_CATEGORIES,
+  toUpperPT,
+  applyUpperChange,
+  normalizeShoppingListUppercase,
+  hasShoppingListTextDiff
 } from "./types";
 import Dashboard from "./components/Dashboard";
 import Lists from "./components/Lists";
@@ -77,23 +81,63 @@ export default function App() {
   const [isNewListModalOpen, setIsNewListModalOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const quickLaunchDescRef = useRef<HTMLInputElement>(null);
+  const hasMigratedUppercaseRef = useRef(false);
   const [lastSavedPurchase, setLastSavedPurchase] = useState<{
     name: string;
     budget: number;
   } | null>(null);
   const [consecutiveLaunchesCount, setConsecutiveLaunchesCount] = useState(0);
 
+  // Entry memory & defaults persistence keys
+  const QUICK_LAUNCH_DEFAULTS_KEY = "shopcontrol_quicklaunch_defaults";
+  const ENTRY_MEMORY_KEY = "shopcontrol_entry_memory";
+
+  type EntryMemoryKey =
+    | "descricao"
+    | "fornecedor"
+    | "solicitante"
+    | "setor"
+    | "centroCusto"
+    | "finalCartao"
+    | "destino";
+
+  type EntryMemoryStore = Record<EntryMemoryKey, string[]>;
+
+  const loadQuickDefaults = () => {
+    try {
+      const raw = localStorage.getItem(QUICK_LAUNCH_DEFAULTS_KEY);
+      if (raw) return JSON.parse(raw) as Record<string, string>;
+    } catch {
+      // ignore malformed storage
+    }
+    return {};
+  };
+
+  const initialQuickDefaults = loadQuickDefaults();
+  const savedProfileFallback = localStorage.getItem("shopcontrol_profilename");
+
   // New list form parameters
   const [newListFormName, setNewListFormName] = useState("");
   const [newListFormBudget, setNewListFormBudget] = useState("");
   const [newListFormCategory, setNewListFormCategory] =
-    useState<CategoryType>("");
-  const [newListFormParcelas, setNewListFormParcelas] = useState("1");
-  const [newListFormSolicitante, setNewListFormSolicitante] = useState("User");
-  const [newListFormSetor, setNewListFormSetor] = useState("Tecnologia");
-  const [newListFormCentroCusto, setNewListFormCentroCusto] =
-    useState("CC-TI-42");
-  const [newListFormFinalCartao, setNewListFormFinalCartao] = useState("9876");
+    useState<CategoryType>(() => initialQuickDefaults.category || "");
+  const [newListFormParcelas, setNewListFormParcelas] = useState(
+    () => initialQuickDefaults.parcelas || "1"
+  );
+  const [newListFormSolicitante, setNewListFormSolicitante] = useState(
+    () =>
+      initialQuickDefaults.solicitante ||
+      (savedProfileFallback ? toUpperPT(savedProfileFallback) : "USER")
+  );
+  const [newListFormSetor, setNewListFormSetor] = useState(
+    () => initialQuickDefaults.setor || "TECNOLOGIA"
+  );
+  const [newListFormCentroCusto, setNewListFormCentroCusto] = useState(
+    () => initialQuickDefaults.centroCusto || "CC-TI-42"
+  );
+  const [newListFormFinalCartao, setNewListFormFinalCartao] = useState(
+    () => initialQuickDefaults.finalCartao || "9876"
+  );
   const [newListFormEntrega, setNewListFormEntrega] = useState(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -105,9 +149,45 @@ export default function App() {
     }
   );
   const [newListFormDestino, setNewListFormDestino] = useState(
-    "Almoxarifado Central"
+    () => initialQuickDefaults.destino || "ALMOXARIFADO CENTRAL"
   );
   const [newListFormDescricao, setNewListFormDescricao] = useState("");
+
+  const [entryMemory, setEntryMemory] = useState<EntryMemoryStore>(() => {
+    const empty: EntryMemoryStore = {
+      descricao: [],
+      fornecedor: [],
+      solicitante: [],
+      setor: [],
+      centroCusto: [],
+      finalCartao: [],
+      destino: []
+    };
+    try {
+      const raw = localStorage.getItem(ENTRY_MEMORY_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<EntryMemoryStore>;
+        return {
+          descricao: Array.isArray(parsed.descricao) ? parsed.descricao : [],
+          fornecedor: Array.isArray(parsed.fornecedor) ? parsed.fornecedor : [],
+          solicitante: Array.isArray(parsed.solicitante)
+            ? parsed.solicitante
+            : [],
+          setor: Array.isArray(parsed.setor) ? parsed.setor : [],
+          centroCusto: Array.isArray(parsed.centroCusto)
+            ? parsed.centroCusto
+            : [],
+          finalCartao: Array.isArray(parsed.finalCartao)
+            ? parsed.finalCartao
+            : [],
+          destino: Array.isArray(parsed.destino) ? parsed.destino : []
+        };
+      }
+    } catch {
+      // ignore malformed storage
+    }
+    return empty;
+  });
 
   // Database Synchronization State
   const [syncTrigger, setSyncTrigger] = useState(0);
@@ -124,24 +204,42 @@ export default function App() {
     if (savedName) {
       setUserProfileName(savedName);
       setTempProfileName(savedName);
-      setNewListFormSolicitante(savedName);
+      if (!loadQuickDefaults().solicitante) {
+        setNewListFormSolicitante(toUpperPT(savedName));
+      }
     }
 
     const unsubscribeLists = listenShoppingLists((firestoreLists) => {
       if (firestoreLists && firestoreLists.length > 0) {
-        setShoppingLists(firestoreLists);
+        const normalizedLists = firestoreLists.map(normalizeListCategory);
+        setShoppingLists(normalizedLists);
         localStorage.setItem(
           "shopcontrol_lists",
-          JSON.stringify(firestoreLists)
+          JSON.stringify(normalizedLists)
         );
+
+        if (!hasMigratedUppercaseRef.current) {
+          hasMigratedUppercaseRef.current = true;
+          const changedLists = normalizedLists.filter((norm, idx) =>
+            hasShoppingListTextDiff(firestoreLists[idx], norm)
+          );
+          if (changedLists.length > 0) {
+            saveMultipleShoppingLists(changedLists).catch((err) => {
+              console.error(
+                "Erro ao padronizar histórico de lançamentos para maiúsculas:",
+                err
+              );
+            });
+          }
+        }
       } else {
         const savedLists = localStorage.getItem("shopcontrol_lists");
         if (savedLists) {
           try {
             const parsed = JSON.parse(savedLists) as ShoppingList[];
-            const filtered = parsed.filter(
-              (list) => !list.id.startsWith("seed-list-")
-            );
+            const filtered = parsed
+              .filter((list) => !list.id.startsWith("seed-list-"))
+              .map(normalizeListCategory);
             if (filtered.length > 0) {
               saveMultipleShoppingLists(filtered);
             }
@@ -159,9 +257,15 @@ export default function App() {
           "shopcontrol_categories",
           JSON.stringify(firestoreCats)
         );
-        setNewListFormCategory(
-          `${firestoreCats[0].description} - ${firestoreCats[0].code}`
-        );
+        setNewListFormCategory((prev) => {
+          if (
+            prev &&
+            firestoreCats.some((c) => `${c.description} - ${c.code}` === prev)
+          ) {
+            return prev;
+          }
+          return `${firestoreCats[0].description} - ${firestoreCats[0].code}`;
+        });
       } else {
         const savedCategories = localStorage.getItem("shopcontrol_categories");
         let loadedCats: AppCategory[] = INITIAL_APP_CATEGORIES;
@@ -416,6 +520,7 @@ export default function App() {
     setIsSyncingDb(true);
     try {
       let repairedCount = 0;
+      const changedLists: ShoppingList[] = [];
 
       const normalizedLists = shoppingLists.map((list) => {
         let listRepaired = false;
@@ -445,7 +550,7 @@ export default function App() {
           }
 
           if (!updatedItem.name) {
-            updatedItem.name = "Item sem Nome";
+            updatedItem.name = "ITEM SEM NOME";
             itemRepaired = true;
           }
 
@@ -478,18 +583,24 @@ export default function App() {
           listRepaired = true;
         }
 
-        if (
+        const normalizedCandidate = normalizeListCategory({
+          ...list,
+          category: cat,
+          items: repairedItems,
+          spent: calculatedSpent
+        });
+
+        const hasDiff =
           listRepaired ||
           list.spent !== calculatedSpent ||
-          JSON.stringify(repairedItems) !== JSON.stringify(list.items)
-        ) {
+          JSON.stringify(normalizedCandidate.items) !==
+            JSON.stringify(list.items) ||
+          hasShoppingListTextDiff(list, normalizedCandidate);
+
+        if (hasDiff) {
           repairedCount++;
-          return {
-            ...list,
-            category: cat,
-            items: repairedItems,
-            spent: calculatedSpent
-          };
+          changedLists.push(normalizedCandidate);
+          return normalizedCandidate;
         }
 
         return list;
@@ -501,8 +612,8 @@ export default function App() {
         categoriesCheckedCount = INITIAL_APP_CATEGORIES.length;
       }
 
-      if (repairedCount > 0) {
-        await saveMultipleShoppingLists(normalizedLists);
+      if (changedLists.length > 0) {
+        await saveMultipleShoppingLists(changedLists);
       }
 
       setSyncTrigger((prev) => prev + 1);
@@ -560,7 +671,7 @@ export default function App() {
         }
       }
     }
-    return { ...list, category: cat };
+    return normalizeShoppingListUppercase({ ...list, category: cat });
   };
 
   const saveListsToStorage = (
@@ -653,6 +764,7 @@ export default function App() {
     if (!trimmed) return;
     setUserProfileName(trimmed);
     setTempProfileName(trimmed);
+    setNewListFormSolicitante(toUpperPT(trimmed));
     localStorage.setItem("shopcontrol_profilename", trimmed);
     setIsEditingProfile(false);
   };
@@ -680,6 +792,7 @@ export default function App() {
     const capitalized = username.charAt(0).toUpperCase() + username.slice(1);
     setUserProfileName(capitalized);
     setTempProfileName(capitalized);
+    setNewListFormSolicitante(toUpperPT(capitalized));
     localStorage.setItem("shopcontrol_profilename", capitalized);
   };
 
@@ -695,6 +808,74 @@ export default function App() {
     setConsecutiveLaunchesCount(0);
     setIsNewListModalOpen(true);
   };
+
+  const recordEntryMemory = (list: ShoppingList) => {
+    setEntryMemory((prev) => {
+      const pushUnique = (existing: string[], val?: string) => {
+        const clean = val ? val.trim() : "";
+        if (!clean) return existing;
+        const filtered = existing.filter((item) => item !== clean);
+        return [clean, ...filtered].slice(0, 250);
+      };
+
+      const next: EntryMemoryStore = {
+        descricao: pushUnique(
+          prev.descricao,
+          list.descricao || list.items?.[0]?.name
+        ),
+        fornecedor: pushUnique(prev.fornecedor, list.fornecedor || list.name),
+        solicitante: pushUnique(prev.solicitante, list.solicitante),
+        setor: pushUnique(prev.setor, list.setor),
+        centroCusto: pushUnique(prev.centroCusto, list.centroCusto),
+        finalCartao: pushUnique(prev.finalCartao, list.finalCartao),
+        destino: pushUnique(prev.destino, list.destino)
+      };
+
+      try {
+        localStorage.setItem(ENTRY_MEMORY_KEY, JSON.stringify(next));
+      } catch {
+        // ignore quota errors
+      }
+      return next;
+    });
+  };
+
+  const quickLaunchSuggestions = useMemo(() => {
+    const buildList = (
+      recent: string[],
+      extractor: (l: ShoppingList) => (string | undefined)[]
+    ): string[] => {
+      const seen = new Set<string>();
+      const result: string[] = [];
+      const addVal = (raw?: string) => {
+        const clean = raw ? raw.trim() : "";
+        if (!clean || seen.has(clean)) return;
+        seen.add(clean);
+        result.push(clean);
+      };
+      recent.forEach((v) => addVal(v));
+      shoppingLists.forEach((l) => {
+        extractor(l).forEach((v) => addVal(v));
+      });
+      return result.slice(0, 300);
+    };
+
+    return {
+      descricao: buildList(entryMemory.descricao, (l) => [
+        l.descricao,
+        ...(l.items || []).map((it) => it.name)
+      ]),
+      fornecedor: buildList(entryMemory.fornecedor, (l) => [
+        l.fornecedor,
+        l.name
+      ]),
+      solicitante: buildList(entryMemory.solicitante, (l) => [l.solicitante]),
+      setor: buildList(entryMemory.setor, (l) => [l.setor]),
+      centroCusto: buildList(entryMemory.centroCusto, (l) => [l.centroCusto]),
+      finalCartao: buildList(entryMemory.finalCartao, (l) => [l.finalCartao]),
+      destino: buildList(entryMemory.destino, (l) => [l.destino])
+    };
+  }, [entryMemory, shoppingLists]);
 
   const handleCreateList = (e: React.FormEvent) => {
     e.preventDefault();
@@ -725,7 +906,7 @@ export default function App() {
 
     const newShoppingList: ShoppingList = {
       id: `list-${Date.now()}`,
-      name: newListFormName.trim(),
+      name: toUpperPT(newListFormName.trim()),
       budget: budgetVal,
       spent: 0,
       date: dateStr,
@@ -735,7 +916,7 @@ export default function App() {
         ? [
             {
               id: `item-${Date.now()}`,
-              name: newListFormDescricao.trim(),
+              name: toUpperPT(newListFormDescricao.trim()),
               price: budgetVal,
               quantity: 1,
               checked: false,
@@ -743,19 +924,37 @@ export default function App() {
             }
           ]
         : [],
-      fornecedor: newListFormName.trim(),
+      fornecedor: toUpperPT(newListFormName.trim()),
       parcelas: parseInt(newListFormParcelas) || 1,
-      solicitante: newListFormSolicitante.trim(),
-      setor: newListFormSetor.trim(),
-      centroCusto: newListFormCentroCusto.trim(),
+      solicitante: toUpperPT(newListFormSolicitante.trim()),
+      setor: toUpperPT(newListFormSetor.trim()),
+      centroCusto: toUpperPT(newListFormCentroCusto.trim()),
       finalCartao: newListFormFinalCartao.trim(),
       entrega: newListFormEntrega.trim(),
-      destino: newListFormDestino.trim(),
-      descricao: newListFormDescricao.trim(),
+      destino: toUpperPT(newListFormDestino.trim()),
+      descricao: toUpperPT(newListFormDescricao.trim()),
       dataLancamento: newListFormDataLancamento
     };
 
     const savedNewList = saveSingleListToStorage(newShoppingList, "create");
+    recordEntryMemory(savedNewList);
+
+    try {
+      localStorage.setItem(
+        QUICK_LAUNCH_DEFAULTS_KEY,
+        JSON.stringify({
+          category: finalCategory,
+          parcelas: newListFormParcelas,
+          solicitante: savedNewList.solicitante || "USER",
+          setor: savedNewList.setor || "TECNOLOGIA",
+          centroCusto: savedNewList.centroCusto || "CC-TI-42",
+          finalCartao: savedNewList.finalCartao || "9876",
+          destino: savedNewList.destino || "ALMOXARIFADO CENTRAL"
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
 
     setSelectedListId(savedNewList.id);
     setActiveTab("lists");
@@ -812,6 +1011,7 @@ export default function App() {
 
   const handleReceiptProcessed = (newList: ShoppingList) => {
     const saved = saveSingleListToStorage(newList, "create");
+    recordEntryMemory(saved);
     setSelectedListId(saved.id);
     setActiveTab("lists");
   };
@@ -1201,6 +1401,7 @@ export default function App() {
               categories={categories}
               onCreateList={(newList) => {
                 const saved = saveSingleListToStorage(newList, "create");
+                recordEntryMemory(saved);
                 setSelectedListId(saved.id);
                 setActiveTab("lists");
               }}
@@ -1232,6 +1433,7 @@ export default function App() {
               categories={categories}
               onCreateList={(newList) => {
                 const saved = saveSingleListToStorage(newList, "create");
+                recordEntryMemory(saved);
                 setSelectedListId(saved.id);
               }}
               onUpdateList={handleUpdateList}
@@ -1377,21 +1579,38 @@ export default function App() {
               </div>
             )}
 
-            <form onSubmit={handleCreateList} className="space-y-6">
+            <form
+              id="quick-launch-form"
+              autoComplete="on"
+              onSubmit={handleCreateList}
+              className="space-y-6"
+            >
               <div>
-                <label className="block text-slate-700 font-semibold text-xs mb-1.5">
+                <label
+                  htmlFor="quick-input-product-desc"
+                  className="block text-slate-700 font-semibold text-xs mb-1.5"
+                >
                   Descrição do Produto ou Itens Comprados{" "}
                   <span className="text-rose-600">*</span>
                 </label>
                 <input
                   ref={quickLaunchDescRef}
+                  id="quick-input-product-desc"
+                  name="descricao"
+                  list="quick-memory-descricao"
+                  autoComplete="on"
                   type="text"
                   required
                   value={newListFormDescricao}
-                  onChange={(e) => setNewListFormDescricao(e.target.value)}
+                  onChange={(e) => applyUpperChange(e, setNewListFormDescricao)}
                   placeholder="Ex: Notebook Dell Inspiron 15, Kit 5 Cadeiras Ergonômicas"
-                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-medium text-sm placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-medium text-sm uppercase placeholder:normal-case placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                 />
+                <datalist id="quick-memory-descricao">
+                  {quickLaunchSuggestions.descricao.map((val) => (
+                    <option key={val} value={val} />
+                  ))}
+                </datalist>
                 <p className="text-[11px] text-slate-500 mt-1.5">
                   Este item será incluído automaticamente na ficha do
                   fornecedor.
@@ -1408,29 +1627,46 @@ export default function App() {
 
                   <div className="space-y-3.5">
                     <div>
-                      <label className="flex items-center gap-1.5 text-slate-700 font-medium mb-1.5 text-xs">
+                      <label
+                        htmlFor="quick-input-fornecedor"
+                        className="flex items-center gap-1.5 text-slate-700 font-medium mb-1.5 text-xs"
+                      >
                         <Building className="w-3.5 h-3.5 text-slate-400" />
                         Fornecedor / Estabelecimento{" "}
                         <span className="text-rose-600">*</span>
                       </label>
                       <input
+                        id="quick-input-fornecedor"
+                        name="fornecedor"
+                        list="quick-memory-fornecedor"
+                        autoComplete="on"
                         type="text"
                         required
                         maxLength={60}
                         value={newListFormName}
-                        onChange={(e) => setNewListFormName(e.target.value)}
+                        onChange={(e) => applyUpperChange(e, setNewListFormName)}
                         placeholder="Ex: Dell Computadores, Kalunga"
-                        className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                        className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium uppercase placeholder:normal-case placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                       />
+                      <datalist id="quick-memory-fornecedor">
+                        {quickLaunchSuggestions.fornecedor.map((val) => (
+                          <option key={val} value={val} />
+                        ))}
+                      </datalist>
                     </div>
 
                     <div>
-                      <label className="flex items-center gap-1.5 text-slate-700 font-medium mb-1.5 text-xs">
+                      <label
+                        htmlFor="quick-select-category"
+                        className="flex items-center gap-1.5 text-slate-700 font-medium mb-1.5 text-xs"
+                      >
                         <Folder className="w-3.5 h-3.5 text-slate-400" />
                         Classificação Contábil{" "}
                         <span className="text-rose-600">*</span>
                       </label>
                       <select
+                        id="quick-select-category"
+                        name="category"
                         required
                         value={newListFormCategory}
                         onChange={(e) => setNewListFormCategory(e.target.value)}
@@ -1449,7 +1685,10 @@ export default function App() {
 
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="flex items-center gap-1 text-slate-700 font-medium mb-1.5 text-xs">
+                        <label
+                          htmlFor="quick-input-valor"
+                          className="flex items-center gap-1 text-slate-700 font-medium mb-1.5 text-xs"
+                        >
                           <DollarSign className="w-3.5 h-3.5 text-slate-400" />
                           Valor Previsto{" "}
                           <span className="text-rose-600">*</span>
@@ -1459,6 +1698,9 @@ export default function App() {
                             R$
                           </span>
                           <input
+                            id="quick-input-valor"
+                            name="budget"
+                            autoComplete="on"
                             type="text"
                             inputMode="decimal"
                             required
@@ -1477,12 +1719,17 @@ export default function App() {
                       </div>
 
                       <div>
-                        <label className="flex items-center gap-1 text-slate-700 font-medium mb-1.5 text-xs">
+                        <label
+                          htmlFor="quick-input-data-lancamento"
+                          className="flex items-center gap-1 text-slate-700 font-medium mb-1.5 text-xs"
+                        >
                           <Calendar className="w-3.5 h-3.5 text-slate-400" />
                           Data Lançamento{" "}
                           <span className="text-rose-600">*</span>
                         </label>
                         <input
+                          id="quick-input-data-lancamento"
+                          name="dataLancamento"
                           type="date"
                           required
                           value={newListFormDataLancamento}
@@ -1496,10 +1743,17 @@ export default function App() {
 
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-slate-700 font-medium mb-1.5 text-xs">
+                        <label
+                          htmlFor="quick-input-final-cartao"
+                          className="block text-slate-700 font-medium mb-1.5 text-xs"
+                        >
                           Final do Cartão
                         </label>
                         <input
+                          id="quick-input-final-cartao"
+                          name="finalCartao"
+                          list="quick-memory-cartao"
+                          autoComplete="on"
                           type="text"
                           required
                           maxLength={4}
@@ -1512,13 +1766,23 @@ export default function App() {
                           placeholder="9876"
                           className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-mono tabular-nums focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                         />
+                        <datalist id="quick-memory-cartao">
+                          {quickLaunchSuggestions.finalCartao.map((val) => (
+                            <option key={val} value={val} />
+                          ))}
+                        </datalist>
                       </div>
 
                       <div>
-                        <label className="block text-slate-700 font-medium mb-1.5 text-xs">
+                        <label
+                          htmlFor="quick-select-parcelas"
+                          className="block text-slate-700 font-medium mb-1.5 text-xs"
+                        >
                           Parcelas
                         </label>
                         <select
+                          id="quick-select-parcelas"
+                          name="parcelas"
                           value={newListFormParcelas}
                           onChange={(e) =>
                             setNewListFormParcelas(e.target.value)
@@ -1549,62 +1813,105 @@ export default function App() {
                   <div className="space-y-3.5">
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="flex items-center gap-1 text-slate-700 font-medium mb-1.5 text-xs">
+                        <label
+                          htmlFor="quick-input-solicitante"
+                          className="flex items-center gap-1 text-slate-700 font-medium mb-1.5 text-xs"
+                        >
                           <User className="w-3.5 h-3.5 text-slate-400" />
                           Solicitante <span className="text-rose-600">*</span>
                         </label>
                         <input
+                          id="quick-input-solicitante"
+                          name="solicitante"
+                          list="quick-memory-solicitante"
+                          autoComplete="on"
                           type="text"
                           required
                           value={newListFormSolicitante}
                           onChange={(e) =>
-                            setNewListFormSolicitante(e.target.value)
+                            applyUpperChange(e, setNewListFormSolicitante)
                           }
                           placeholder="Responsável"
-                          className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                          className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium uppercase placeholder:normal-case focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                         />
+                        <datalist id="quick-memory-solicitante">
+                          {quickLaunchSuggestions.solicitante.map((val) => (
+                            <option key={val} value={val} />
+                          ))}
+                        </datalist>
                       </div>
 
                       <div>
-                        <label className="block text-slate-700 font-medium mb-1.5 text-xs">
+                        <label
+                          htmlFor="quick-input-setor"
+                          className="block text-slate-700 font-medium mb-1.5 text-xs"
+                        >
                           Setor <span className="text-rose-600">*</span>
                         </label>
                         <input
+                          id="quick-input-setor"
+                          name="setor"
+                          list="quick-memory-setor"
+                          autoComplete="on"
                           type="text"
                           required
                           value={newListFormSetor}
-                          onChange={(e) => setNewListFormSetor(e.target.value)}
+                          onChange={(e) =>
+                            applyUpperChange(e, setNewListFormSetor)
+                          }
                           placeholder="Ex: Tecnologia"
-                          className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                          className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium uppercase placeholder:normal-case focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                         />
+                        <datalist id="quick-memory-setor">
+                          {quickLaunchSuggestions.setor.map((val) => (
+                            <option key={val} value={val} />
+                          ))}
+                        </datalist>
                       </div>
                     </div>
 
                     <div>
-                      <label className="flex items-center gap-1.5 text-slate-700 font-medium mb-1.5 text-xs">
+                      <label
+                        htmlFor="quick-input-centro-custo"
+                        className="flex items-center gap-1.5 text-slate-700 font-medium mb-1.5 text-xs"
+                      >
                         <Folder className="w-3.5 h-3.5 text-slate-400" />
                         Centro de Custo <span className="text-rose-600">*</span>
                       </label>
                       <input
+                        id="quick-input-centro-custo"
+                        name="centroCusto"
+                        list="quick-memory-centrocusto"
+                        autoComplete="on"
                         type="text"
                         required
                         value={newListFormCentroCusto}
                         onChange={(e) =>
-                          setNewListFormCentroCusto(e.target.value)
+                          applyUpperChange(e, setNewListFormCentroCusto)
                         }
                         placeholder="Ex: CC-TI-42"
-                        className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-mono tabular-nums focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                        className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-mono tabular-nums uppercase placeholder:normal-case focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                       />
+                      <datalist id="quick-memory-centrocusto">
+                        {quickLaunchSuggestions.centroCusto.map((val) => (
+                          <option key={val} value={val} />
+                        ))}
+                      </datalist>
                     </div>
 
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="flex items-center gap-1 text-slate-700 font-medium mb-1.5 text-xs">
+                        <label
+                          htmlFor="quick-input-entrega"
+                          className="flex items-center gap-1 text-slate-700 font-medium mb-1.5 text-xs"
+                        >
                           <Truck className="w-3.5 h-3.5 text-slate-400" />
                           Previsão Entrega{" "}
                           <span className="text-rose-600">*</span>
                         </label>
                         <input
+                          id="quick-input-entrega"
+                          name="entrega"
                           type="date"
                           required
                           value={newListFormEntrega}
@@ -1616,20 +1923,32 @@ export default function App() {
                       </div>
 
                       <div>
-                        <label className="flex items-center gap-1 text-slate-700 font-medium mb-1.5 text-xs">
+                        <label
+                          htmlFor="quick-input-destino"
+                          className="flex items-center gap-1 text-slate-700 font-medium mb-1.5 text-xs"
+                        >
                           <MapPin className="w-3.5 h-3.5 text-slate-400" />
                           Destino Final <span className="text-rose-600">*</span>
                         </label>
                         <input
+                          id="quick-input-destino"
+                          name="destino"
+                          list="quick-memory-destino"
+                          autoComplete="on"
                           type="text"
                           required
                           value={newListFormDestino}
                           onChange={(e) =>
-                            setNewListFormDestino(e.target.value)
+                            applyUpperChange(e, setNewListFormDestino)
                           }
                           placeholder="Almoxarifado"
-                          className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                          className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-slate-900 font-medium uppercase placeholder:normal-case focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
                         />
+                        <datalist id="quick-memory-destino">
+                          {quickLaunchSuggestions.destino.map((val) => (
+                            <option key={val} value={val} />
+                          ))}
+                        </datalist>
                       </div>
                     </div>
                   </div>
