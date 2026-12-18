@@ -661,8 +661,75 @@ export default function Lists({
     }, 5000);
   };
 
+  const listsSearchInputRef = React.useRef<HTMLInputElement>(null);
+  const detailSearchInputRef = React.useRef<HTMLInputElement>(null);
+  const newItemInputRef = React.useRef<HTMLInputElement>(null);
+
   const activeList =
     shoppingLists.find((list) => list.id === selectedListId) || null;
+
+  React.useEffect(() => {
+    const handleShortcutEvent = (e: Event) => {
+      const custom = e as CustomEvent<{ action?: string }>;
+      const action = custom.detail?.action;
+      if (!action) return;
+
+      if (action === "focus-search") {
+        if (activeList) {
+          detailSearchInputRef.current?.focus();
+          detailSearchInputRef.current?.select();
+        } else {
+          listsSearchInputRef.current?.focus();
+          listsSearchInputRef.current?.select();
+        }
+        return;
+      }
+
+      if (action === "copy-order" && activeList && !copySourceList) {
+        openCopyModal(activeList);
+        return;
+      }
+
+      if (action === "focus-add-item" && activeList) {
+        newItemInputRef.current?.focus();
+        return;
+      }
+
+      if (action === "toggle-status" && activeList) {
+        toggleListStatus(activeList);
+      }
+    };
+
+    window.addEventListener("shopcontrol:shortcut", handleShortcutEvent);
+    return () =>
+      window.removeEventListener("shopcontrol:shortcut", handleShortcutEvent);
+  });
+
+  React.useEffect(() => {
+    const handleListsEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (e.defaultPrevented) return;
+      if (copySourceList || openMenuCol) return;
+
+      if (editingId) {
+        e.preventDefault();
+        setEditingId(null);
+        return;
+      }
+      if (isEditingFicha) {
+        e.preventDefault();
+        setIsEditingFicha(false);
+        return;
+      }
+      if (activeList) {
+        e.preventDefault();
+        onSelectList(null);
+      }
+    };
+
+    window.addEventListener("keydown", handleListsEscape);
+    return () => window.removeEventListener("keydown", handleListsEscape);
+  }, [copySourceList, openMenuCol, editingId, isEditingFicha, activeList, onSelectList]);
 
   React.useEffect(() => {
     setIsEditingFicha(false);
@@ -1887,8 +1954,9 @@ export default function Lists({
                 <div className="relative flex-1 max-w-md">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
+                    ref={listsSearchInputRef}
                     type="text"
-                    placeholder="Buscar produto, item ou descrição..."
+                    placeholder="Buscar produto, item ou descrição... ( / )"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
@@ -2943,6 +3011,7 @@ export default function Lists({
             <div className="flex items-center gap-3 min-w-0">
               <button
                 onClick={() => onSelectList(null)}
+                title="Voltar à Planilha (Esc)"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200/80 text-slate-700 font-semibold rounded-lg text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -2969,7 +3038,7 @@ export default function Lists({
                 type="button"
                 onClick={() => openCopyModal(activeList)}
                 className="px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap border border-slate-200 bg-white hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 text-slate-700"
-                title="Copiar este pedido e repetir a compra alterando os dados"
+                title="Copiar este pedido e repetir a compra alterando os dados (Alt+D)"
               >
                 <Copy className="w-3.5 h-3.5" />
                 <span>Copiar Pedido</span>
@@ -2977,6 +3046,7 @@ export default function Lists({
 
               <button
                 onClick={() => toggleListStatus(activeList)}
+                title="Alternar status do lançamento (Alt+Enter)"
                 className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                   activeList.status === "CONCLUÍDO"
                     ? "border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
@@ -3056,8 +3126,9 @@ export default function Lists({
               <div className="relative">
                 <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
+                  ref={detailSearchInputRef}
                   type="text"
-                  placeholder="Filtrar fornecedor ou C.C..."
+                  placeholder="Filtrar fornecedor ou C.C... ( / )"
                   value={detailSearchTerm}
                   onChange={(e) => setDetailSearchTerm(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-7 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:border-indigo-600 transition-colors"
@@ -3312,6 +3383,7 @@ export default function Lists({
                         Nome do Produto / Descrição
                       </label>
                       <input
+                        ref={newItemInputRef}
                         type="text"
                         required
                         value={newItemName}
@@ -3848,7 +3920,10 @@ export default function Lists({
 
       {/* Copy / Repeat Purchase Modal */}
       {copySourceList && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
+        <div
+          data-copy-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto"
+        >
           <div className="bg-white rounded-2xl p-6 md:p-8 max-w-4xl w-full shadow-xl border border-slate-200/80 text-xs space-y-5 my-8 max-h-[92vh] overflow-y-auto">
             <div className="flex justify-between items-start border-b border-slate-200/80 pb-4 gap-4">
               <div className="min-w-0">

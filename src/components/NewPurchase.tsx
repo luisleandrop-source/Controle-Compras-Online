@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Building,
   Folder,
@@ -52,6 +52,14 @@ export default function NewPurchase({
     name: string;
     budget: number;
   } | null>(null);
+  const descInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      descInputRef.current?.focus();
+    }, 40);
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     if (!formCategory && categories && categories.length > 0) {
@@ -229,6 +237,7 @@ export default function NewPurchase({
             <span className="text-rose-600">*</span>
           </label>
           <input
+            ref={descInputRef}
             type="text"
             required
             id="input-product-desc"
@@ -511,10 +520,14 @@ export default function NewPurchase({
           <button
             type="submit"
             id="btn-submit-purchase"
+            title="Salvar e Abrir Ficha (Ctrl+Enter)"
             className="inline-flex items-center gap-2 px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-sm cursor-pointer transition-colors whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>Salvar e Abrir Ficha</span>
+            <kbd className="hidden sm:inline-block px-1.5 py-0.5 bg-indigo-500/60 rounded text-[10px] font-mono text-indigo-100">
+              Ctrl+Enter
+            </kbd>
           </button>
         </div>
       </form>

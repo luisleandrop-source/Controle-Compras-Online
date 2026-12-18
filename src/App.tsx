@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   LayoutDashboard,
   ShoppingCart,
@@ -21,7 +21,8 @@ import {
   ScanLine,
   Plus,
   Check,
-  Edit2
+  Edit2,
+  Keyboard
 } from "lucide-react";
 import {
   APP_VERSION,
@@ -35,6 +36,7 @@ import Lists from "./components/Lists";
 import Categories from "./components/Categories";
 import NewPurchase from "./components/NewPurchase";
 import ScanReceiptModal from "./components/ScanReceiptModal";
+import KeyboardShortcutsModal from "./components/KeyboardShortcutsModal";
 import {
   listenShoppingLists,
   listenCategories,
@@ -73,6 +75,8 @@ export default function App() {
   const [selectedListId, setSelectedListId] = useState<string | null>(null);
   const [isScanOpen, setIsScanOpen] = useState(false);
   const [isNewListModalOpen, setIsNewListModalOpen] = useState(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const quickLaunchDescRef = useRef<HTMLInputElement>(null);
   const [lastSavedPurchase, setLastSavedPurchase] = useState<{
     name: string;
     budget: number;
@@ -199,6 +203,214 @@ export default function App() {
       unsubscribeSettings();
     };
   }, [syncTrigger]);
+
+  useEffect(() => {
+    if (isNewListModalOpen) {
+      const timer = setTimeout(() => {
+        quickLaunchDescRef.current?.focus();
+      }, 40);
+      return () => clearTimeout(timer);
+    }
+  }, [isNewListModalOpen]);
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+
+    const isEditableElement = (el: Element | null): boolean => {
+      if (!el || !(el instanceof HTMLElement)) return false;
+      const tag = el.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+        return true;
+      }
+      return el.isContentEditable;
+    };
+
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      const keyLower = e.key.toLowerCase();
+      const typing = isEditableElement(document.activeElement);
+
+      // 1. Ctrl+Enter / Cmd+Enter: Submit active form
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        const activeForm = (document.activeElement as HTMLElement | null)?.closest(
+          "form"
+        );
+        if (activeForm) {
+          e.preventDefault();
+          activeForm.requestSubmit();
+          return;
+        }
+      }
+
+      // 2. Escape: Close global modals in priority order
+      if (e.key === "Escape") {
+        if (isShortcutsOpen) {
+          e.preventDefault();
+          setIsShortcutsOpen(false);
+          return;
+        }
+        if (isNewListModalOpen) {
+          e.preventDefault();
+          setIsNewListModalOpen(false);
+          return;
+        }
+        if (isScanOpen) {
+          e.preventDefault();
+          setIsScanOpen(false);
+          return;
+        }
+        return;
+      }
+
+      // 3. Ctrl+N / Alt+N: Nova entrada (Quick Launch Modal)
+      if (
+        ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === "KeyN") ||
+        (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyN")
+      ) {
+        e.preventDefault();
+        setIsShortcutsOpen(false);
+        setIsScanOpen(false);
+        setLastSavedPurchase(null);
+        setConsecutiveLaunchesCount(0);
+        setIsNewListModalOpen(true);
+        return;
+      }
+
+      // 4. Alt+O: Open OCR Receipt Scanner
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyO") {
+        e.preventDefault();
+        setIsShortcutsOpen(false);
+        setIsNewListModalOpen(false);
+        setIsScanOpen(true);
+        return;
+      }
+
+      // 5. Alt+1..4: Primary Tab Navigation
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (e.code === "Digit1") {
+          e.preventDefault();
+          setActiveTab("dashboard");
+          setSelectedListId(null);
+          return;
+        }
+        if (e.code === "Digit2") {
+          e.preventDefault();
+          setActiveTab("lists");
+          return;
+        }
+        if (e.code === "Digit3") {
+          e.preventDefault();
+          setActiveTab("nova-compra");
+          setSelectedListId(null);
+          return;
+        }
+        if (e.code === "Digit4") {
+          e.preventDefault();
+          setActiveTab("categories");
+          setSelectedListId(null);
+          return;
+        }
+        if (e.code === "KeyF") {
+          e.preventDefault();
+          setActiveTab("lists");
+          setTimeout(() => {
+            window.dispatchEvent(
+              new CustomEvent("shopcontrol:shortcut", {
+                detail: { action: "focus-search" }
+              })
+            );
+          }, 30);
+          return;
+        }
+        if (e.code === "KeyD" && activeTab === "lists") {
+          e.preventDefault();
+          window.dispatchEvent(
+            new CustomEvent("shopcontrol:shortcut", {
+              detail: { action: "copy-order" }
+            })
+          );
+          return;
+        }
+        if (e.code === "KeyI" && activeTab === "lists") {
+          e.preventDefault();
+          window.dispatchEvent(
+            new CustomEvent("shopcontrol:shortcut", {
+              detail: { action: "focus-add-item" }
+            })
+          );
+          return;
+        }
+        if (e.key === "Enter" && activeTab === "lists") {
+          e.preventDefault();
+          window.dispatchEvent(
+            new CustomEvent("shopcontrol:shortcut", {
+              detail: { action: "toggle-status" }
+            })
+          );
+          return;
+        }
+      }
+
+      // 6. Single-key shortcuts (only outside inputs & when no global modal is open)
+      if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const anyInnerModalOpen = Boolean(
+        document.querySelector('[data-copy-modal="true"]')
+      );
+      if (isNewListModalOpen || isScanOpen || isShortcutsOpen || anyInnerModalOpen) {
+        if (e.key === "?" && isShortcutsOpen) {
+          e.preventDefault();
+          setIsShortcutsOpen(false);
+        }
+        return;
+      }
+
+      if (e.key === "?") {
+        e.preventDefault();
+        setIsShortcutsOpen(true);
+        return;
+      }
+
+      if (keyLower === "n") {
+        e.preventDefault();
+        setLastSavedPurchase(null);
+        setConsecutiveLaunchesCount(0);
+        setIsNewListModalOpen(true);
+        return;
+      }
+
+      if (e.key === "/") {
+        e.preventDefault();
+        setActiveTab("lists");
+        setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent("shopcontrol:shortcut", {
+              detail: { action: "focus-search" }
+            })
+          );
+        }, 30);
+        return;
+      }
+
+      if (keyLower === "d" && activeTab === "lists" && selectedListId) {
+        e.preventDefault();
+        window.dispatchEvent(
+          new CustomEvent("shopcontrol:shortcut", {
+            detail: { action: "copy-order" }
+          })
+        );
+      }
+    };
+
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, [
+    isLoggedIn,
+    activeTab,
+    selectedListId,
+    isNewListModalOpen,
+    isScanOpen,
+    isShortcutsOpen
+  ]);
 
   const handleDatabaseSync = async () => {
     setIsSyncingDb(true);
@@ -554,6 +766,9 @@ export default function App() {
 
     setLastSavedPurchase({ name: savedNewList.name, budget: budgetVal });
     setConsecutiveLaunchesCount((prev) => prev + 1);
+    setTimeout(() => {
+      quickLaunchDescRef.current?.focus();
+    }, 30);
   };
 
   const handleUpdateList = (updatedList: ShoppingList) => {
@@ -768,14 +983,31 @@ export default function App() {
             </button>
           </nav>
 
-          {/* Secondary Utility Action */}
-          <div className="pt-4 border-t border-slate-100">
+          {/* Secondary Utility Actions */}
+          <div className="pt-4 border-t border-slate-100 space-y-2">
             <button
               onClick={() => setIsScanOpen(true)}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap"
+              title="Importar Nota Fiscal (Alt+O)"
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap"
             >
-              <ScanLine className="w-4 h-4 text-indigo-600 shrink-0" />
-              <span>Importar Nota (OCR)</span>
+              <span className="flex items-center gap-2.5">
+                <ScanLine className="w-4 h-4 text-indigo-600 shrink-0" />
+                <span>Importar Nota (OCR)</span>
+              </span>
+              <kbd className="font-mono text-[10px] text-slate-400">Alt+O</kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsShortcutsOpen(true)}
+              title="Ver todos os atalhos de teclado (?)"
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-slate-600 hover:bg-slate-50 hover:text-slate-900 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap"
+            >
+              <span className="flex items-center gap-2.5">
+                <Keyboard className="w-4 h-4 text-slate-400 shrink-0" />
+                <span>Atalhos de Teclado</span>
+              </span>
+              <kbd className="font-mono text-[10px] text-slate-400">?</kbd>
             </button>
           </div>
         </div>
@@ -936,6 +1168,7 @@ export default function App() {
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               onClick={() => setIsScanOpen(true)}
+              title="Escanear Nota Fiscal (Alt+O)"
               className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
             >
               <ScanLine className="w-3.5 h-3.5 text-slate-500" />
@@ -944,6 +1177,7 @@ export default function App() {
 
             <button
               onClick={handleOpenNewListModal}
+              title="Novo Lançamento (Alt+N ou N)"
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -1150,6 +1384,7 @@ export default function App() {
                   <span className="text-rose-600">*</span>
                 </label>
                 <input
+                  ref={quickLaunchDescRef}
                   type="text"
                   required
                   value={newListFormDescricao}
@@ -1417,9 +1652,13 @@ export default function App() {
                   </button>
                   <button
                     type="submit"
-                    className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl cursor-pointer transition-colors whitespace-nowrap"
+                    title="Salvar lançamento (Ctrl+Enter)"
+                    className="inline-flex items-center gap-2 px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl cursor-pointer transition-colors whitespace-nowrap"
                   >
-                    Lançar Compra
+                    <span>Lançar Compra</span>
+                    <kbd className="hidden sm:inline-block px-1.5 py-0.5 bg-indigo-500/60 rounded text-[10px] font-mono text-indigo-100">
+                      Ctrl+Enter
+                    </kbd>
                   </button>
                 </div>
               </div>
@@ -1433,6 +1672,12 @@ export default function App() {
         isOpen={isScanOpen}
         onClose={() => setIsScanOpen(false)}
         onReceiptProcessed={handleReceiptProcessed}
+      />
+
+      {/* Keyboard Shortcuts Guide Modal */}
+      <KeyboardShortcutsModal
+        isOpen={isShortcutsOpen}
+        onClose={() => setIsShortcutsOpen(false)}
       />
 
       {/* Database Sync Toast */}
